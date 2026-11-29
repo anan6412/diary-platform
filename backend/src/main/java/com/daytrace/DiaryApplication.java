@@ -3,6 +3,7 @@ package com.daytrace;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 /**
  * 日迹日记平台 - 应用入口。
@@ -18,6 +19,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  */
 @SpringBootApplication
 @MapperScan("com.daytrace.infrastructure.persistence.mapper")
+@ConfigurationPropertiesScan
 public class DiaryApplication {
 
     public static void main(String[] args) {

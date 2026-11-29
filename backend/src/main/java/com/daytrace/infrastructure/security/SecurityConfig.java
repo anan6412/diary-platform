@@ -1,6 +1,7 @@
 package com.daytrace.infrastructure.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -12,6 +13,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -29,10 +31,8 @@ import java.util.List;
  *       {@code Authorization} 头里，浏览器不会自动附加，因此不存在该攻击面；</li>
  *   <li><b>关掉 formLogin / httpBasic</b>：否则未认证请求会被重定向到登录页，
  *       前端拿到的是 302 而不是 401；</li>
- *   <li><b>白名单最小化</b>：只有注册与可用性校验放行，Swagger 仅在开发期放行。</li>
+ *   <li><b>白名单最小化</b>：只有注册、登录、刷新令牌和两个可用性校验放行。</li>
  * </ul>
- *
- * <p>当前还没接入 JWT 过滤器（D2 完成），所以除白名单外一律 401，这是预期行为。
  */
 @Configuration
 @EnableWebSecurity
@@ -40,9 +40,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    /** 完全公开的接口。 */
+    /** 完全公开（无需令牌）的接口。 */
     private static final String[] PUBLIC_ENDPOINTS = {
             "/api/auth/register",
+            "/api/auth/login",
+            "/api/auth/refresh",
             "/api/auth/username-available",
             "/api/auth/email-available"
     };
@@ -55,6 +57,7 @@ public class SecurityConfig {
             "/webjars/**"
     };
 
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JsonAuthenticationEntryPoint authenticationEntryPoint;
     private final JsonAccessDeniedHandler accessDeniedHandler;
 
@@ -65,6 +68,20 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(10);
+    }
+
+    /**
+     * 阻止 Spring Boot 把 {@link JwtAuthenticationFilter} 自动注册成 Servlet 过滤器。
+     *
+     * <p>任何 {@code Filter} 类型的 Bean 都会被 Boot 塞进主过滤器链，于是这个过滤器
+     * 会在 Security 链之外**再执行一遍**——表现是日志里每次请求都出现两次 token 解析。
+     * 关掉自动注册后，它只按下面的 {@code addFilterBefore} 执行一次。
+     */
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
@@ -81,6 +98,7 @@ public class SecurityConfig {
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())
                 .logout(logout -> logout.disable());
