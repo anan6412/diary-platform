@@ -51,7 +51,32 @@
 
 ## 接口文档
 
-启动后访问 `http://localhost:8080/swagger-ui.html`
+启动后访问 `http://localhost:8080/swagger-ui.html`。
+点右上角 **Authorize** 填入登录返回的 `accessToken` 即可调试需鉴权的接口。
+注意**不要**自己加 `Bearer ` 前缀，Swagger 会自动补，多写一次会变成 `Bearer Bearer xxx`。
+
+### 已实现接口
+
+| 方法 | 路径 | 说明 | 鉴权 |
+|---|---|---|---|
+| POST | `/api/auth/register` | 注册，成功后自动绑定 USER 角色 | 否 |
+| POST | `/api/auth/login` | 登录，返回 access + refresh 双令牌 | 否 |
+| POST | `/api/auth/refresh` | 用刷新令牌换新令牌（旧刷新令牌一次性作废） | 否 |
+| POST | `/api/auth/logout` | 登出，当前令牌加入 Redis 黑名单 | 是 |
+| GET | `/api/auth/me` | 当前用户信息（含角色与权限码） | 是 |
+| GET | `/api/auth/username-available` | 用户名是否可用 | 否 |
+| GET | `/api/auth/email-available` | 邮箱是否可用 | 否 |
+
+其余业务接口（日记、标签、审核、举报、公告、统计、AI）随迭代补充。
+
+### 统一响应体
+
+```json
+{ "code": 200, "message": "OK", "data": {}, "timestamp": "2026-11-29 22:30:00" }
+```
+
+`code` 为业务码（200 成功、4xx 客户端问题、5xx 服务端异常），HTTP 状态行同时保持语义一致，
+便于用浏览器或网关排查时不看 body 也能判断结果。
 
 ## 本地运行
 
@@ -141,7 +166,20 @@ docker compose up -d --build
 
 ## 测试
 
-（待补充：运行命令、用例清单、覆盖率报告）
+```bash
+cd backend
+mvn test
+```
+
+当前 30 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 2 秒：
+
+| 测试类 | 用例数 | 覆盖内容 |
+|---|---|---|
+| `UserTest` | 10 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
+| `JwtTokenProviderTest` | 8 | 双令牌签发互异、access 与 refresh 的 jti 不同、载荷完整还原、篡改签名、已过期、签发者不匹配、空串与非法格式 |
+| `PasswordStrengthValidatorTest` | 12 | 合法密码、纯数字、纯字母、过短、过长、含空格、含中文、null 交给 `@NotBlank`、8 位与 20 位边界 |
+
+覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段）。
 
 ## 附加分申请
 

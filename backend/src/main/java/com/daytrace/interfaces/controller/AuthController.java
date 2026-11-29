@@ -1,14 +1,25 @@
 package com.daytrace.interfaces.controller;
 
+import com.daytrace.application.command.LoginCommand;
 import com.daytrace.application.command.RegisterCommand;
+import com.daytrace.application.dto.LoginResult;
+import com.daytrace.application.dto.MeVO;
+import com.daytrace.application.dto.TokenPair;
+import com.daytrace.application.dto.UserVO;
+import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.service.AuthApplicationService;
+import com.daytrace.domain.exception.BusinessException;
+import com.daytrace.domain.exception.ErrorCode;
+import com.daytrace.interfaces.dto.LoginRequest;
 import com.daytrace.interfaces.dto.R;
+import com.daytrace.interfaces.dto.RefreshTokenRequest;
 import com.daytrace.interfaces.dto.RegisterRequest;
-import com.daytrace.interfaces.dto.UserVO;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>控制器只做三件事：接参、交给应用服务、包装响应。不写 if/else 业务判断，
  * 这样任何一条规则的变更都不会逼着你改控制器。
  */
-@Tag(name = "认证", description = "注册与账号可用性校验")
+@Tag(name = "认证", description = "注册、登录、刷新令牌、登出与当前用户")
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
@@ -37,6 +48,43 @@ public class AuthController {
         RegisterCommand command = new RegisterCommand(
                 request.username(), request.email(), request.password(), request.nickname());
         return R.ok(authApplicationService.register(command));
+    }
+
+    @Operation(summary = "登录",
+            description = "返回访问令牌与刷新令牌。连续失败 5 次锁定账号 15 分钟；"
+                    + "用户不存在与密码错误返回同一个错误码，避免用户名枚举。")
+    @PostMapping("/login")
+    public R<LoginResult> login(@Valid @RequestBody LoginRequest request) {
+        return R.ok(authApplicationService.login(
+                new LoginCommand(request.username(), request.password())));
+    }
+
+    @Operation(summary = "刷新访问令牌",
+            description = "刷新令牌一次性使用：换成功后旧令牌立即作废，重放会失败。")
+    @PostMapping("/refresh")
+    public R<TokenPair> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return R.ok(authApplicationService.refresh(request.refreshToken()));
+    }
+
+    @Operation(summary = "退出登录",
+            description = "把当前令牌加入 Redis 黑名单。此后拿它调用任何接口都会返回 401，"
+                    + "仅在前端删除 token 是不够的。",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @PostMapping("/logout")
+    public R<Void> logout(@AuthenticationPrincipal LoginUser loginUser) {
+        authApplicationService.logout(loginUser);
+        return R.ok();
+    }
+
+    @Operation(summary = "当前登录用户",
+            description = "返回最新的昵称、角色与权限码，用于前端刷新页面后恢复状态。",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @GetMapping("/me")
+    public R<MeVO> me(@AuthenticationPrincipal LoginUser loginUser) {
+        if (loginUser == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return R.ok(authApplicationService.currentUser(loginUser.id()));
     }
 
     @Operation(summary = "校验用户名是否可用", description = "供注册表单实时提示，true 表示可注册")

@@ -3,6 +3,7 @@ package com.daytrace.domain.repository;
 import com.daytrace.domain.model.Role;
 import com.daytrace.domain.model.User;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +33,14 @@ public interface UserRepository {
      */
     User save(User user);
 
+    /**
+     * 记录最近登录时间。
+     *
+     * <p>没有做成 {@code save} 的一部分：登录时间的更新只在登录成功时发生一次，
+     * 与"业务字段变更"是两回事，混在 save 里会让每次保存都多写一列。
+     */
+    void updateLastLoginAt(Long userId, LocalDateTime at);
+
     /** 覆盖式分配角色：先清空再写入，保证结果与入参一致。 */
     void assignRoles(Long userId, List<Long> roleIds);
 
@@ -42,8 +51,8 @@ public interface UserRepository {
     /**
      * 取用户的有效权限码（经 user_role → role_permission 两跳聚合）。
      *
-     * <p>管理员返回全部权限；其余角色按关联表聚合。这个方法是登录签发 Token
-     * 与 {@code /me/permissions} 的数据源，必须与 {@code @PreAuthorize} 的判断口径完全一致。
+     * <p>这个方法是登录签发 Token 与 {@code /me/permissions} 的数据源，必须与
+     * {@code @PreAuthorize} 的判断口径完全一致。
      */
     List<String> findPermissionCodesByUserId(Long userId);
 }

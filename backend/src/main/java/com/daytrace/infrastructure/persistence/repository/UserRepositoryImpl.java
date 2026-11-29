@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -107,6 +108,13 @@ public class UserRepositoryImpl implements UserRepository {
                 .set(SysUserPO::getTokenVersion, user.getTokenVersion())
                 .set(SysUserPO::getPasswordHash, user.getPasswordHash()));
         return user;
+    }
+
+    @Override
+    public void updateLastLoginAt(Long userId, LocalDateTime at) {
+        userMapper.update(null, Wrappers.<SysUserPO>lambdaUpdate()
+                .eq(SysUserPO::getId, userId)
+                .set(SysUserPO::getLastLoginAt, at));
     }
 
     @Override
