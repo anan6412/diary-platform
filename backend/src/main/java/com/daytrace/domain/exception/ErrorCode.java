@@ -1,0 +1,47 @@
+package com.daytrace.domain.exception;
+
+import lombok.Getter;
+
+/**
+ * 业务错误码。
+ *
+ * <p>延续 HTTP 状态语义：{@code httpStatus} 决定响应状态行，{@code code} 是给前端做分支判断的细粒度业务码。
+ * 4xx 开头表示客户端可自行修正，5xx 表示服务端问题。
+ */
+@Getter
+public enum ErrorCode {
+
+    /* ---------- 通用 ---------- */
+    VALIDATION_ERROR(400, 40000, "参数校验失败"),
+    UNAUTHORIZED(401, 40100, "未登录或登录状态已失效"),
+    FORBIDDEN(403, 40300, "无权访问该资源"),
+    NOT_FOUND(404, 40400, "资源不存在"),
+    METHOD_NOT_ALLOWED(405, 40500, "请求方法不支持"),
+    INTERNAL_ERROR(500, 50000, "服务内部错误"),
+
+    /* ---------- 账号 ---------- */
+    USERNAME_EXISTS(409, 40901, "用户名已被占用"),
+    EMAIL_EXISTS(409, 40902, "邮箱已被占用"),
+    WEAK_PASSWORD(400, 40001, "密码强度不足"),
+    ACCOUNT_DISABLED(403, 40301, "账号已被禁用"),
+    ACCOUNT_LOCKED(423, 42301, "账号已被锁定，请稍后再试"),
+    BAD_CREDENTIALS(401, 40101, "用户名或密码错误"),
+
+    /* ---------- 权限 ---------- */
+    ROLE_NOT_FOUND(404, 40401, "角色不存在"),
+
+    /* ---------- 日记 ---------- */
+    DIARY_NOT_FOUND(404, 40402, "日记不存在"),
+    DIARY_NOT_OWNED(403, 40302, "只能操作自己创建的日记"),
+    ILLEGAL_STATE_TRANSITION(409, 40903, "当前状态不允许该操作");
+
+    private final int httpStatus;
+    private final int code;
+    private final String message;
+
+    ErrorCode(int httpStatus, int code, String message) {
+        this.httpStatus = httpStatus;
+        this.code = code;
+        this.message = message;
+    }
+}
