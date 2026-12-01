@@ -125,6 +125,28 @@ public class User {
                 failedLoginCount, lockedUntil, tokenVersion + 1);
     }
 
+    /**
+     * 管理员禁用账号。
+     *
+     * <p>同时递增令牌版本——这是"禁用立即生效"的唯一手段。只把 {@code status} 改成 0 的话，
+     * 对方手里那张还没过期的令牌照样能调接口，因为过滤器根本不查账号状态。
+     */
+    public User disable() {
+        return new User(id, username, email, passwordHash, nickname, UserStatus.DISABLED,
+                failedLoginCount, lockedUntil, tokenVersion + 1);
+    }
+
+    /** 恢复账号。不递增版本：禁用时已经递增过一次，旧令牌全部作废了。 */
+    public User enable() {
+        return new User(id, username, email, passwordHash, nickname, UserStatus.ACTIVE,
+                failedLoginCount, lockedUntil, tokenVersion);
+    }
+
+    /** 管理员手动解锁：清零失败计数并清除锁定时间，让用户不必干等锁定到期。 */
+    public User unlock() {
+        return new User(id, username, email, passwordHash, nickname, status, 0, null, tokenVersion);
+    }
+
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }

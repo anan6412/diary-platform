@@ -48,6 +48,20 @@ public interface UserRepository {
 
     List<String> findRoleCodesByUserId(Long userId);
 
+    /** 拥有某角色的全部用户 ID，用于角色权限变更后批量失效令牌。 */
+    List<Long> findUserIdsByRoleId(Long roleId);
+
+    /**
+     * 把某角色下所有用户的令牌版本 +1。
+     *
+     * <p>为什么必须做：角色的权限集变了，但令牌里存的是签发那一刻的权限快照。
+     * 不递增版本号，被收回权限的用户直到令牌自然过期都还能继续调用接口
+     * ——"后台已经取消了权限、前台照样能用"是这类系统最典型的安全漏洞。
+     *
+     * @return 受影响的用户 ID，调用方据此清理缓存
+     */
+    List<Long> bumpTokenVersionByRoleId(Long roleId);
+
     /**
      * 取用户的有效权限码（经 user_role → role_permission 两跳聚合）。
      *

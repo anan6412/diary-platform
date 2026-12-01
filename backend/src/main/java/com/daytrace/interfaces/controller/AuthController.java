@@ -4,6 +4,7 @@ import com.daytrace.application.command.LoginCommand;
 import com.daytrace.application.command.RegisterCommand;
 import com.daytrace.application.dto.LoginResult;
 import com.daytrace.application.dto.MeVO;
+import com.daytrace.application.dto.PermissionsVO;
 import com.daytrace.application.dto.TokenPair;
 import com.daytrace.application.dto.UserVO;
 import com.daytrace.application.query.LoginUser;
@@ -85,6 +86,18 @@ public class AuthController {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
         return R.ok(authApplicationService.currentUser(loginUser.id()));
+    }
+
+    @Operation(summary = "当前用户权限码",
+            description = "只返回角色与权限码，供前端路由守卫在页面切换时刷新按钮级权限。"
+                    + "载荷比 /me 小，且同样回源数据库，不读令牌里的旧快照。",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @GetMapping("/me/permissions")
+    public R<PermissionsVO> myPermissions(@AuthenticationPrincipal LoginUser loginUser) {
+        if (loginUser == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return R.ok(authApplicationService.permissionsOf(loginUser.id()));
     }
 
     @Operation(summary = "校验用户名是否可用", description = "供注册表单实时提示，true 表示可注册")

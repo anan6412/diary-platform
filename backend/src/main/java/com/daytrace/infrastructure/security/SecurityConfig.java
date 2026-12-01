@@ -5,6 +5,8 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
+import org.springframework.security.access.expression.method.MethodSecurityExpressionHandler;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -33,6 +35,11 @@ import java.util.List;
  *       前端拿到的是 302 而不是 401；</li>
  *   <li><b>白名单最小化</b>：只有注册、登录、刷新令牌和两个可用性校验放行。</li>
  * </ul>
+ *
+ * <p>授权分两道：URL 级只区分"登录 / 未登录"，细粒度权限一律走方法级
+ * {@code @PreAuthorize}，由 {@link DaytracePermissionEvaluator} 判定。
+ * 这样新增接口时，权限声明就跟在方法上方，不会出现"URL 规则写在一个配置文件里、
+ * 谁也说不清这个接口到底要什么权限"的情况。
  */
 @Configuration
 @EnableWebSecurity
@@ -68,6 +75,21 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder(10);
+    }
+
+    /**
+     * 把自定义 {@link DaytracePermissionEvaluator} 挂到方法级安全表达式上。
+     *
+     * <p>必须显式发布这个 Bean：{@code @EnableMethodSecurity} 默认创建的表达式处理器里，
+     * {@code PermissionEvaluator} 是空的，此时 {@code hasPermission(...)} 一律返回 {@code false}
+     * ——表现是所有接口都 403，且日志里看不出原因，是排查成本很高的一种配置错误。
+     */
+    @Bean
+    static MethodSecurityExpressionHandler methodSecurityExpressionHandler(
+            DaytracePermissionEvaluator permissionEvaluator) {
+        DefaultMethodSecurityExpressionHandler handler = new DefaultMethodSecurityExpressionHandler();
+        handler.setPermissionEvaluator(permissionEvaluator);
+        return handler;
     }
 
     /**

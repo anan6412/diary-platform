@@ -152,6 +152,23 @@ public class UserRepositoryImpl implements UserRepository {
         return permissionMapper.selectCodesByUserId(userId);
     }
 
+    @Override
+    public List<Long> findUserIdsByRoleId(Long roleId) {
+        return userRoleMapper.selectList(Wrappers.<SysUserRolePO>lambdaQuery()
+                        .eq(SysUserRolePO::getRoleId, roleId))
+                .stream().map(SysUserRolePO::getUserId).toList();
+    }
+
+    @Override
+    public List<Long> bumpTokenVersionByRoleId(Long roleId) {
+        List<Long> userIds = findUserIdsByRoleId(roleId);
+        if (userIds.isEmpty()) {
+            return userIds;
+        }
+        userMapper.bumpTokenVersionByUserIds(userIds);
+        return userIds;
+    }
+
     /* ---------------- 转换 ---------------- */
 
     private static SysUserPO toPO(User user) {

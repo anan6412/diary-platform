@@ -10,8 +10,11 @@ import com.daytrace.infrastructure.persistence.po.SysRolePermissionPO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * 角色仓储实现。
@@ -47,6 +50,18 @@ public class RoleRepositoryImpl implements RoleRepository {
         return rolePermissionMapper.selectList(Wrappers.<SysRolePermissionPO>lambdaQuery()
                         .eq(SysRolePermissionPO::getRoleId, roleId))
                 .stream().map(SysRolePermissionPO::getPermissionId).toList();
+    }
+
+    @Override
+    public Map<Long, List<Long>> findPermissionIdsByRoleIds(Collection<Long> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return Map.of();
+        }
+        return rolePermissionMapper.selectList(Wrappers.<SysRolePermissionPO>lambdaQuery()
+                        .in(SysRolePermissionPO::getRoleId, roleIds))
+                .stream()
+                .collect(Collectors.groupingBy(SysRolePermissionPO::getRoleId,
+                        Collectors.mapping(SysRolePermissionPO::getPermissionId, Collectors.toList())));
     }
 
     @Override

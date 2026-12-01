@@ -4,6 +4,7 @@ import com.daytrace.application.command.LoginCommand;
 import com.daytrace.application.command.RegisterCommand;
 import com.daytrace.application.dto.LoginResult;
 import com.daytrace.application.dto.MeVO;
+import com.daytrace.application.dto.PermissionsVO;
 import com.daytrace.application.dto.TokenPair;
 import com.daytrace.application.dto.UserVO;
 import com.daytrace.application.port.ParsedToken;
@@ -195,6 +196,19 @@ public class AuthApplicationService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED, "账号不存在"));
         return MeVO.of(user,
+                userRepository.findRoleCodesByUserId(userId),
+                userRepository.findPermissionCodesByUserId(userId));
+    }
+
+    /**
+     * 当前用户的角色与权限码。
+     *
+     * <p>同样回源数据库，理由和 {@link #currentUser(Long)} 一致：管理员刚调整过角色时，
+     * 令牌里还是签发那一刻的旧权限级别，前端若照旧快照渲染，就会出现"按钮能点、点下去 403"。
+     */
+    @Transactional(readOnly = true)
+    public PermissionsVO permissionsOf(Long userId) {
+        return new PermissionsVO(
                 userRepository.findRoleCodesByUserId(userId),
                 userRepository.findPermissionCodesByUserId(userId));
     }

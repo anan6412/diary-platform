@@ -29,6 +29,10 @@ public enum ErrorCode {
 
     /* ---------- 权限 ---------- */
     ROLE_NOT_FOUND(404, 40401, "角色不存在"),
+    USER_NOT_FOUND(404, 40403, "用户不存在"),
+    CANNOT_OPERATE_SELF(403, 40303, "不能对自己的账号执行该操作"),
+    LAST_ADMIN_PROTECTED(409, 40904, "系统至少需要保留一个可用的管理员"),
+    BUILT_IN_ROLE_PROTECTED(409, 40905, "内置角色的权限不可修改"),
 
     /* ---------- 日记 ---------- */
     DIARY_NOT_FOUND(404, 40402, "日记不存在"),
