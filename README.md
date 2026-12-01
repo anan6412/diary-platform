@@ -64,8 +64,22 @@
 | POST | `/api/auth/refresh` | 用刷新令牌换新令牌（旧刷新令牌一次性作废） | 否 |
 | POST | `/api/auth/logout` | 登出，当前令牌加入 Redis 黑名单 | 是 |
 | GET | `/api/auth/me` | 当前用户信息（含角色与权限码） | 是 |
+| GET | `/api/auth/me/permissions` | 当前用户的角色与权限码（供路由守卫刷新） | 是 |
 | GET | `/api/auth/username-available` | 用户名是否可用 | 否 |
 | GET | `/api/auth/email-available` | 邮箱是否可用 | 否 |
+
+后台管理（细粒度权限，注解写在方法上）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| GET | `/api/admin/users` | 用户分页，支持关键词/状态/角色过滤 | `user:list` |
+| GET | `/api/admin/users/{id}` | 用户详情 | `user:list` |
+| PATCH | `/api/admin/users/{id}/status` | 启用/禁用（禁用后令牌立即失效） | `user:manage` |
+| POST | `/api/admin/users/{id}/unlock` | 手动解锁并清零失败计数 | `user:manage` |
+| PUT | `/api/admin/users/{id}/roles` | 覆盖式分配角色 | `user:manage` |
+| GET | `/api/admin/roles` | 角色列表，含已授权限 ID | `role:manage` 或 `user:list` |
+| GET | `/api/admin/permissions` | 全部权限点 | `permission:list` 或 `role:manage` |
+| PUT | `/api/admin/roles/{id}/permissions` | 重设角色权限（ADMIN 锁定） | `role:manage` |
 
 其余业务接口（日记、标签、审核、举报、公告、统计、AI）随迭代补充。
 

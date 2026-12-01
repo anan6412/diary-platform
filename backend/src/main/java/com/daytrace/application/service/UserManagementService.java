@@ -1,6 +1,5 @@
 package com.daytrace.application.service;
 
-import com.daytrace.application.dto.RoleVO;
 import com.daytrace.application.port.SessionInvalidator;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.query.UserListItem;
@@ -49,16 +48,6 @@ public class UserManagementService {
     public UserListItem detail(Long userId) {
         return userQueryPort.findDetail(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
-    }
-
-    @Transactional(readOnly = true)
-    public List<RoleVO> listRoles() {
-        List<Role> roles = roleRepository.findAll();
-        var permissionIds = roleRepository.findPermissionIdsByRoleIds(
-                roles.stream().map(Role::id).toList());
-        return roles.stream()
-                .map(role -> RoleVO.of(role, permissionIds.getOrDefault(role.id(), List.of())))
-                .toList();
     }
 
     /**

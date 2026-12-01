@@ -1,6 +1,5 @@
 package com.daytrace.interfaces.controller;
 
-import com.daytrace.application.dto.RoleVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.query.UserListItem;
@@ -94,12 +93,5 @@ public class AdminUserController {
                                        @PathVariable Long id,
                                        @Valid @RequestBody AssignRolesRequest request) {
         return R.ok(userManagementService.assignRoles(operator.id(), id, request.roleIds()));
-    }
-
-    @Operation(summary = "角色列表", description = "分配角色时的下拉数据源，含每个角色的已授权限 ID。")
-    @GetMapping("/roles")
-    @PreAuthorize("hasPermission(null, 'user:manage') or hasPermission(null, 'role:manage')")
-    public R<List<RoleVO>> roles() {
-        return R.ok(userManagementService.listRoles());
     }
 }
