@@ -37,7 +37,11 @@ public enum ErrorCode {
     /* ---------- 日记 ---------- */
     DIARY_NOT_FOUND(404, 40402, "日记不存在"),
     DIARY_NOT_OWNED(403, 40302, "只能操作自己创建的日记"),
-    ILLEGAL_STATE_TRANSITION(409, 40903, "当前状态不允许该操作");
+    ILLEGAL_STATE_TRANSITION(409, 40903, "当前状态不允许该操作"),
+    DIARY_NOT_VISIBLE(403, 40304, "该日记未公开，无权查看"),
+    CANNOT_AUDIT_OWN_DIARY(403, 40305, "不能审核自己提交的日记"),
+    REJECT_REASON_REQUIRED(400, 40002, "驳回时必须填写理由"),
+    TAG_NOT_FOUND(404, 40404, "标签不存在");
 
     private final int httpStatus;
     private final int code;

@@ -81,7 +81,51 @@
 | GET | `/api/admin/permissions` | 全部权限点 | `permission:list` 或 `role:manage` |
 | PUT | `/api/admin/roles/{id}/permissions` | 重设角色权限（ADMIN 锁定） | `role:manage` |
 
-其余业务接口（日记、标签、审核、举报、公告、统计、AI）随迭代补充。
+日记（作者视角，归属校验与权限码双重把关）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/diaries` | 新建日记，无论是否勾选公开都落草稿 | `diary:create` |
+| GET | `/api/diaries` | 我的日记分页，支持状态 / 标签 / 关键词 | `diary:read:own` |
+| GET | `/api/diaries/public` | 公开流，只含已发布且作者未收回的内容 | `diary:read:public` |
+| GET | `/api/diaries/{id}` | 详情（作者 / 有 `diary:read:all` / 公开内容可读） | 登录即可 |
+| PUT | `/api/diaries/{id}` | 编辑，仅草稿 / 驳回 / 私密可改 | `diary:update:own` + 归属校验 |
+| DELETE | `/api/diaries/{id}` | 逻辑删除 | `diary:delete:own` + 归属校验 |
+| POST | `/api/diaries/{id}/submit` | 提交公开申请 | `diary:submit` |
+| POST | `/api/diaries/{id}/withdraw` | 撤回申请 | `diary:submit` |
+| POST | `/api/diaries/{id}/unpublish` | 已发布内容转为私密 | `diary:submit` |
+
+审核台：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| GET | `/api/admin/diaries/pending` | 待审队列，先提交先审 | `diary:read:all` |
+| GET | `/api/admin/diaries/{id}` | 审核台详情，含当前可执行动作 | `diary:read:all` |
+| POST | `/api/admin/diaries/{id}/approve` | 审核通过 | `diary:audit` |
+| POST | `/api/admin/diaries/{id}/reject` | 审核驳回，理由必填 | `diary:audit` |
+| POST | `/api/admin/diaries/{id}/takedown` | 强制下架 | `diary:takedown` |
+| GET | `/api/admin/diaries/{id}/audit-records` | 审核流水时间线 | `diary:read:all` |
+| GET | `/api/tags` | 标签库，供标签选择器使用 | 登录即可 |
+
+### 日记状态流转
+
+状态机集中定义在 `DiaryStateMachine` 一张转移表里，Service 不写 `if` 判断：
+
+```
+DRAFT     --submit-->    PENDING
+REJECTED  --submit-->    PENDING      （驳回后修改重提）
+PRIVATE   --submit-->    PENDING      （私密内容重新申请公开）
+PENDING   --approve-->   PUBLISHED
+PENDING   --reject-->    REJECTED
+PENDING   --withdraw-->  DRAFT
+PUBLISHED --unpublish--> PRIVATE
+PUBLISHED --takedown-->  TAKEN_DOWN   （终态）
+```
+
+两条边界规则：**审核中与已发布的内容不能直接编辑**（否则「先过审再换稿」可绕过审核）；
+**TAKEN_DOWN 是终态**（强制下架不允许作者自己刷新恢复）。
+
+其余业务接口（举报、公告、统计、AI）随迭代补充。
 
 ### 统一响应体
 
@@ -185,15 +229,21 @@ cd backend
 mvn test
 ```
 
-当前 30 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 2 秒：
+当前 119 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 4 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
 | `UserTest` | 10 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
 | `JwtTokenProviderTest` | 8 | 双令牌签发互异、access 与 refresh 的 jti 不同、载荷完整还原、篡改签名、已过期、签发者不匹配、空串与非法格式 |
 | `PasswordStrengthValidatorTest` | 12 | 合法密码、纯数字、纯字母、过短、过长、含空格、含中文、null 交给 `@NotBlank`、8 位与 20 位边界 |
+| `DaytracePermissionEvaluatorTest` | 12 | 能力级与资源级两种用法、`:own` 后缀必过归属校验、未注册资源默认拒绝、匿名与无权限码拒绝 |
+| `UserManagementServiceTest` | 11 | 禁用自己、最后一个管理员保护、重复操作幂等、角色分配后令牌版本递增与缓存清理 |
+| `RoleManagementServiceTest` | 6 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
+| `DiaryTest` | 20 | 新建校验、字数按码点计（emoji 算 1 个）、可编辑状态边界、状态流转时可见性的连带变化、归属校验 |
+| `DiaryStateMachineTest` | 40 | 8 条合法转移 × 结果校验、28 条非法转移 × 抛 409、终态无可用动作、动作清单与转移表一致 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段）。
+报告里的整体覆盖率会被 Controller / DTO 拉低，评审时更有参考价值的是 Service 与领域层两块的数字。
 
 ## 附加分申请
 
