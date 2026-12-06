@@ -253,10 +253,23 @@ cd backend
 mvn test
 ```
 
-当前 152 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 5 秒：
+当前 **246 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 10 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
+| `AuthApplicationServiceTest` | 27 | 注册查重/默认角色缺失/空用户名；登录成功与失败、锁定在验密码之前判断、禁用账号；刷新令牌的空值/误用访问令牌/已拉黑/账号不存在/已禁用/版本落后六种拒绝；登出按剩余 TTL 拉黑；`/me` 与权限快照回源数据库 |
+| `DiaryApplicationServiceTest` | 22 | 新建一律落草稿、标签不存在 404、审核中不可编辑、跨作者改/删 403、提交/撤回/收回三种流转、可见性三选一、`allowedActions` 按身份过滤、列表强制带作者 |
+| `DiaryAuditServiceTest` | 14 | 待审队列只查 PENDING、通过/驳回/下架留痕、驳回理由必填、非法流转 409、不能审自己的日记、流水时间线映射、动作按权限过滤 |
+| `ReportApplicationServiceTest` | 9 | 举报落库、不能举报自己、草稿与私密不可举报、重复举报 409、目标不存在 404、我的举报只含本人 |
+| `ReportHandleServiceTest` | 10 | 判定成立/驳回、联动下架、无 `diary:takedown` 拒绝下架、日记已转私密/已删时跳过下架、不能处理自己的举报、重复处理 409 |
+| `UserManagementServiceTest` | 11 | 禁用自己、最后一个管理员保护、重复操作幂等、角色分配后令牌版本递增与缓存清理 |
+| `RoleManagementServiceTest` | 6 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
+| `LoginAttemptRecorderTest` | 3 | 失败计数落库、到达阈值锁定并清零、阈值以下不锁 |
+| `OperatorSnapshotTest` | 4 | 顶级角色优先取（ADMIN > REVIEWER > OPERATOR > USER）、无角色记 UNKNOWN |
+| `TagApplicationServiceTest` | 2 | 标签列表映射、空库返回空列表而非 null |
+| `DiaryControllerTest` | 8 | HTTP 契约：创建返回草稿、空标题/未来日期 400、详情与动作、分页透传、删除 data 为 null、409 与 403 的错误码映射 |
+| `AdminDiaryControllerTest` | 7 | 队列、通过时意见透传、省略请求体不报错、驳回缺理由 400、下架、审核流水、日记不存在 404 |
+| `AuthControllerTest` | 7 | 登录返回双令牌、失败统一 401/40101、空用户名 400、重名 409、弱密码被注解拦下、注册响应不含密码字段、登出透传身份 |
 | `UserTest` | 10 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
 | `JwtTokenProviderTest` | 8 | 双令牌签发互异、access 与 refresh 的 jti 不同、载荷完整还原、篡改签名、已过期、签发者不匹配、空串与非法格式 |
 | `PasswordStrengthValidatorTest` | 12 | 合法密码、纯数字、纯字母、过短、过长、含空格、含中文、null 交给 `@NotBlank`、8 位与 20 位边界 |
@@ -269,8 +282,27 @@ mvn test
 | `ReportApplicationServiceTest` | 9 | 举报落库、不能举报自己、草稿与私密不可举报、重复举报 409、目标不存在 404、我的举报只含本人 |
 | `ReportHandleServiceTest` | 10 | 判定成立/驳回、联动下架、无 `diary:takedown` 拒绝下架、日记已转私密/已删时跳过下架、不能处理自己的举报、重复处理 409 |
 
-覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段）。
-报告里的整体覆盖率会被 Controller / DTO 拉低，评审时更有参考价值的是 Service 与领域层两块的数字。
+覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段，`mvn test` 后直接打开即可）。
+
+实测数字（2026-12-06，246 个用例）：
+
+| 范围 | 行覆盖 | 说明 |
+|---|---|---|
+| **Application Service 层** | **98.4%**（437/444） | 任务书要求 ≥60%，10 个服务里 5 个 100% |
+| **Domain 层** | **98.0%**（295/301） | 聚合根、状态机、值对象 |
+| Interfaces 层 | 42.5%（51/120） | 三个 Controller 的 HTTP 契约已测，DTO/schema 类不计 |
+| Infrastructure 层 | 13.2%（100/756） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
+| 整体 | 56.4%（981/1739） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
+
+> 未覆盖的 7 行 Service 代码全部是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
+
+覆盖率报告截图：
+
+<!-- 待补：打开 backend/target/site/jacoco/index.html，截取页面顶部含 98.4% 的表格，
+     存为 docs/images/coverage.png，然后把下面这行取消注释 -->
+<!-- ![JaCoCo 覆盖率报告](docs/images/coverage.png) -->
+
+> 截图需人工补一张（本机无头浏览器不可用，无法自动生成）。位置：`docs/images/coverage.png`。
 
 ## 附加分申请
 
