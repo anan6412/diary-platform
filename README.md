@@ -47,7 +47,17 @@
 
 ## 功能清单
 
-（待补充：按角色列出已实现功能）
+按角色列出**当前代码里真的能用**的能力（对外接口为证，不含规划项）：
+
+| 角色 | 已实现 |
+|---|---|
+| 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度 |
+| 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
+| 运营 `OPERATOR` | 标签库只读（供标签选择器）；标签维护、公告、数据看板属后续迭代 |
+| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看 |
+
+**已落地但清单里不显眼的两条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追。
 
 ## 接口文档
 
@@ -106,6 +116,20 @@
 | POST | `/api/admin/diaries/{id}/takedown` | 强制下架 | `diary:takedown` |
 | GET | `/api/admin/diaries/{id}/audit-records` | 审核流水时间线 | `diary:read:all` |
 | GET | `/api/tags` | 标签库，供标签选择器使用 | 登录即可 |
+
+举报（单向行为：提交后不可撤回、不可修改，避免举报被当成谈判筹码）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/reports` | 举报他人已公开日记；同一篇只能举报一次（重复返回 40906） | `report:create` |
+| GET | `/api/reports/mine` | 我的举报，含处理状态与处理说明 | `report:read:own` |
+| GET | `/api/reports/{id}` | 举报详情，只能看自己提交的 | `report:read:own` |
+| GET | `/api/admin/reports` | 举报队列，默认只看待处理，先举报先办 | `report:read:all` |
+| GET | `/api/admin/reports/{id}` | 队列内单条详情，带同篇待处理数量 | `report:read:all` |
+| POST | `/api/admin/reports/{id}/accept` | 判定成立，处理说明必填；`takedown=true` 联动下架（需 `diary:takedown`） | `report:handle` |
+| POST | `/api/admin/reports/{id}/reject` | 判定驳回，处理说明必填，不改动被举报日记 | `report:handle` |
+
+举报处理的三条约束：不能处理自己提交的举报；要联动下架必须另有 `diary:takedown`（"会判违规" ≠ "有权删内容"）；日记已不在"已发布"状态时只下结论、不再流转状态机，否则整笔处理会被回滚。
 
 ### 日记状态流转
 
@@ -229,7 +253,7 @@ cd backend
 mvn test
 ```
 
-当前 119 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 4 秒：
+当前 152 个用例，全部是纯单元测试——不启动 Spring 上下文、不连数据库，跑完约 5 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -241,6 +265,9 @@ mvn test
 | `RoleManagementServiceTest` | 6 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
 | `DiaryTest` | 20 | 新建校验、字数按码点计（emoji 算 1 个）、可编辑状态边界、状态流转时可见性的连带变化、归属校验 |
 | `DiaryStateMachineTest` | 40 | 8 条合法转移 × 结果校验、28 条非法转移 × 抛 409、终态无可用动作、动作清单与转移表一致 |
+| `ReportTest` | 14 | 举报理由必填与长度、目标/举报人非空、判定成立与驳回、处理是终态、处理说明必填、状态解析 |
+| `ReportApplicationServiceTest` | 9 | 举报落库、不能举报自己、草稿与私密不可举报、重复举报 409、目标不存在 404、我的举报只含本人 |
+| `ReportHandleServiceTest` | 10 | 判定成立/驳回、联动下架、无 `diary:takedown` 拒绝下架、日记已转私密/已删时跳过下架、不能处理自己的举报、重复处理 409 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段）。
 报告里的整体覆盖率会被 Controller / DTO 拉低，评审时更有参考价值的是 Service 与领域层两块的数字。

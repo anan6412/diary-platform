@@ -41,7 +41,18 @@ public enum ErrorCode {
     DIARY_NOT_VISIBLE(403, 40304, "该日记未公开，无权查看"),
     CANNOT_AUDIT_OWN_DIARY(403, 40305, "不能审核自己提交的日记"),
     REJECT_REASON_REQUIRED(400, 40002, "驳回时必须填写理由"),
-    TAG_NOT_FOUND(404, 40404, "标签不存在");
+    TAG_NOT_FOUND(404, 40404, "标签不存在"),
+
+    /* ---------- 举报 ---------- */
+    REPORT_REASON_REQUIRED(400, 40003, "举报必须填写理由"),
+    REPORT_REMARK_REQUIRED(400, 40004, "处理举报时必须填写处理说明"),
+    REPORT_NOT_FOUND(404, 40405, "举报记录不存在"),
+    CANNOT_REPORT_OWN_DIARY(403, 40306, "不能举报自己的日记"),
+    REPORT_NOT_OWNED(403, 40307, "只能查看自己提交的举报"),
+    CANNOT_HANDLE_OWN_REPORT(403, 40308, "不能处理自己提交的举报"),
+    DUPLICATE_REPORT(409, 40906, "你已经举报过这篇日记"),
+    REPORT_ALREADY_HANDLED(409, 40907, "该举报已处理，不能重复处理"),
+    DIARY_NOT_REPORTABLE(409, 40908, "只能举报已公开的日记");
 
     private final int httpStatus;
     private final int code;
