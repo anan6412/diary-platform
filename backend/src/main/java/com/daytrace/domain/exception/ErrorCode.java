@@ -52,7 +52,11 @@ public enum ErrorCode {
     CANNOT_HANDLE_OWN_REPORT(403, 40308, "不能处理自己提交的举报"),
     DUPLICATE_REPORT(409, 40906, "你已经举报过这篇日记"),
     REPORT_ALREADY_HANDLED(409, 40907, "该举报已处理，不能重复处理"),
-    DIARY_NOT_REPORTABLE(409, 40908, "只能举报已公开的日记");
+    DIARY_NOT_REPORTABLE(409, 40908, "只能举报已公开的日记"),
+
+    /* ---------- 公告 ---------- */
+    ANNOUNCEMENT_NOT_FOUND(404, 40409, "公告不存在"),
+    ANNOUNCEMENT_NOT_PUBLISHED(409, 40909, "公告未发布，不能置顶");
 
     private final int httpStatus;
     private final int code;
