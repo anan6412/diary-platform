@@ -11,6 +11,7 @@ import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.service.AuthApplicationService;
 import com.daytrace.domain.exception.BusinessException;
 import com.daytrace.domain.exception.ErrorCode;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.LoginRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.RefreshTokenRequest;
@@ -33,6 +34,10 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>控制器只做三件事：接参、交给应用服务、包装响应。不写 if/else 业务判断，
  * 这样任何一条规则的变更都不会逼着你改控制器。
+ *
+ * <p><b>这里的审计注解是本项目最有价值的一批</b>：登录失败不抛到用户界面上报错就完了，
+ * 它会被记成 {@code success = 0}，带上 IP 和时间。连续失败、异地登录、暴力破解
+ * 全靠这些记录才能事后追查。注册也记 —— 否则批量注册垃圾账号没有痕迹。
  */
 @Tag(name = "认证", description = "注册、登录、刷新令牌、登出与当前用户")
 @RestController
@@ -45,6 +50,7 @@ public class AuthController {
     @Operation(summary = "注册新用户",
             description = "注册成功后自动绑定 USER 角色。用户名与邮箱需全局唯一，密码需 8-20 位且含字母和数字。")
     @PostMapping("/register")
+    @AuditLog(module = "认证", action = "注册")
     public R<UserVO> register(@Valid @RequestBody RegisterRequest request) {
         RegisterCommand command = new RegisterCommand(
                 request.username(), request.email(), request.password(), request.nickname());
@@ -55,6 +61,7 @@ public class AuthController {
             description = "返回访问令牌与刷新令牌。连续失败 5 次锁定账号 15 分钟；"
                     + "用户不存在与密码错误返回同一个错误码，避免用户名枚举。")
     @PostMapping("/login")
+    @AuditLog(module = "认证", action = "登录")
     public R<LoginResult> login(@Valid @RequestBody LoginRequest request) {
         return R.ok(authApplicationService.login(
                 new LoginCommand(request.username(), request.password())));
@@ -63,6 +70,7 @@ public class AuthController {
     @Operation(summary = "刷新访问令牌",
             description = "刷新令牌一次性使用：换成功后旧令牌立即作废，重放会失败。")
     @PostMapping("/refresh")
+    @AuditLog(module = "认证", action = "刷新令牌")
     public R<TokenPair> refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return R.ok(authApplicationService.refresh(request.refreshToken()));
     }
@@ -72,6 +80,7 @@ public class AuthController {
                     + "仅在前端删除 token 是不够的。",
             security = @SecurityRequirement(name = "bearerAuth"))
     @PostMapping("/logout")
+    @AuditLog(module = "认证", action = "退出登录")
     public R<Void> logout(@AuthenticationPrincipal LoginUser loginUser) {
         authApplicationService.logout(loginUser);
         return R.ok();

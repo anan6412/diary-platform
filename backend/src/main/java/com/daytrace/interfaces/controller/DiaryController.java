@@ -7,6 +7,7 @@ import com.daytrace.application.dto.DiarySummaryVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.service.DiaryApplicationService;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.CreateDiaryRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.UpdateDiaryRequest;
@@ -39,6 +40,9 @@ import org.springframework.web.bind.annotation.RestController;
  *       此时还没有具体资源可判，归属校验放在 Service 里（{@code assertOwnedBy}）。</li>
  * </ul>
  * 两者叠加形成两道防线：注解挡住绝大多数越权请求，Service 兜住"绕过注解直接调用"的场景。
+ *
+ * <p>六个写操作全部带审计注解。注意"删除"和"越权删除"都会留痕：
+ * 后者被 {@code @PreAuthorize} 拦下、记为失败，正是安全审计最想看到的那一条。
  */
 @Tag(name = "日记", description = "我的日记：增删改查、提交审核、撤回、转为私密")
 @RestController
@@ -52,6 +56,7 @@ public class DiaryController {
     @Operation(summary = "新建日记", description = "新建后一律为草稿；勾选公开也需要先提交审核。")
     @PostMapping
     @PreAuthorize("hasPermission(null, 'diary:create')")
+    @AuditLog(module = "日记", action = "新建日记")
     public R<DiaryDetailVO> create(@AuthenticationPrincipal LoginUser operator,
                                    @Valid @RequestBody CreateDiaryRequest request) {
         DiaryCreateCommand command = new DiaryCreateCommand(
@@ -97,6 +102,7 @@ public class DiaryController {
     @Operation(summary = "编辑日记", description = "仅作者本人，且只有草稿/驳回/私密状态可编辑。")
     @PutMapping("/{id}")
     @PreAuthorize("hasPermission(#id, 'diary', 'update:own')")
+    @AuditLog(module = "日记", action = "编辑日记")
     public R<DiaryDetailVO> update(@AuthenticationPrincipal LoginUser operator,
                                    @PathVariable Long id,
                                    @Valid @RequestBody UpdateDiaryRequest request) {
@@ -109,6 +115,7 @@ public class DiaryController {
     @Operation(summary = "删除日记", description = "逻辑删除，仅作者本人。")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasPermission(#id, 'diary', 'delete:own')")
+    @AuditLog(module = "日记", action = "删除日记")
     public R<Void> delete(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
         diaryApplicationService.delete(operator, id);
         return R.ok();
@@ -117,6 +124,7 @@ public class DiaryController {
     @Operation(summary = "提交公开申请", description = "草稿/驳回/私密 → 待审核。")
     @PostMapping("/{id}/submit")
     @PreAuthorize("hasPermission(null, 'diary:submit')")
+    @AuditLog(module = "日记", action = "提交审核")
     public R<DiaryDetailVO> submit(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
         return R.ok(diaryApplicationService.submit(operator, id));
     }
@@ -124,6 +132,7 @@ public class DiaryController {
     @Operation(summary = "撤回申请", description = "待审核 → 草稿。")
     @PostMapping("/{id}/withdraw")
     @PreAuthorize("hasPermission(null, 'diary:submit')")
+    @AuditLog(module = "日记", action = "撤回审核")
     public R<DiaryDetailVO> withdraw(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
         return R.ok(diaryApplicationService.withdraw(operator, id));
     }
@@ -131,6 +140,7 @@ public class DiaryController {
     @Operation(summary = "转为私密", description = "已发布 → 私密，从公开流移除。")
     @PostMapping("/{id}/unpublish")
     @PreAuthorize("hasPermission(null, 'diary:submit')")
+    @AuditLog(module = "日记", action = "转为私密")
     public R<DiaryDetailVO> unpublish(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
         return R.ok(diaryApplicationService.unpublish(operator, id));
     }

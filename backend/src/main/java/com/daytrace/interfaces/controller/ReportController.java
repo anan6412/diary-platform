@@ -4,6 +4,7 @@ import com.daytrace.application.dto.ReportVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.service.ReportApplicationService;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.SubmitReportRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -30,6 +31,10 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>写操作只有"提交"一个 —— 举报是单向行为，提交后不能撤回也不能修改。
  * 这是刻意的：可撤回的举报等于可用来威胁作者（"给我点赞否则我撤诉"）。
+ *
+ * <p>提交举报会留审计记录。它和使用者看到的行为流（{@code report} 表）不是一回事：
+ * 后者记举报内容与处理结论，前者记"谁在什么时间从哪个 IP 发的"，
+ * 用来识别"一个人开五个小号连续举报同一篇"这类行为。
  */
 @Tag(name = "举报", description = "举报他人公开日记、查看自己的举报进度")
 @RestController
@@ -45,6 +50,7 @@ public class ReportController {
             description = "只能举报他人已公开的日记；同一篇只能举报一次，重复提交返回 40906。")
     @PostMapping
     @PreAuthorize("hasPermission(null, 'report:create')")
+    @AuditLog(module = "举报", action = "提交举报")
     public R<ReportVO> file(@AuthenticationPrincipal LoginUser operator,
                             @Valid @RequestBody SubmitReportRequest request) {
         return R.ok(reportApplicationService.file(operator, request.diaryId(), request.reason()));

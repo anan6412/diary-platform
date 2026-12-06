@@ -6,6 +6,7 @@ import com.daytrace.application.dto.DiarySummaryVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.service.DiaryAuditService;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.AuditDecisionRequest;
 import com.daytrace.interfaces.dto.R;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +36,11 @@ import java.util.List;
  *
  * <p>审核动作不接受目标作者参数："审谁的"由 {@code id} 指向的日记决定，
  * 多一个参数就多一处可以伪造的地方。
+ *
+ * <p><b>审核动作的审计是双重留痕</b>：业务侧 {@code diary_audit_record} 记状态流转，
+ * 操作侧 {@code sys_operation_log} 记"谁点了通过、从哪个 IP、带了什么意见"。
+ * 前者给作者看进度，后者给管理员查人，两者用途不同，不能互相替代 ——
+ * 业务流水可以被逻辑删除连带影响，审计日志不会。
  */
 @Tag(name = "日记审核", description = "待审队列、通过/驳回/下架、审核流水")
 @RestController
@@ -65,6 +71,7 @@ public class AdminDiaryController {
     @Operation(summary = "审核通过", description = "待审核 → 已发布。意见可空。")
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasPermission(null, 'diary:audit')")
+    @AuditLog(module = "审核", action = "审核通过")
     public R<DiaryDetailVO> approve(@AuthenticationPrincipal LoginUser operator,
                                     @PathVariable Long id,
                                     @Valid @RequestBody(required = false) AuditDecisionRequest request) {
@@ -74,6 +81,7 @@ public class AdminDiaryController {
     @Operation(summary = "审核驳回", description = "待审核 → 已驳回，理由必填。")
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasPermission(null, 'diary:audit')")
+    @AuditLog(module = "审核", action = "审核驳回")
     public R<DiaryDetailVO> reject(@AuthenticationPrincipal LoginUser operator,
                                    @PathVariable Long id,
                                    @Valid @RequestBody(required = false) AuditDecisionRequest request) {
@@ -83,6 +91,7 @@ public class AdminDiaryController {
     @Operation(summary = "强制下架", description = "已发布 → 已下架（终态），需 diary:takedown 权限。")
     @PostMapping("/{id}/takedown")
     @PreAuthorize("hasPermission(null, 'diary:takedown')")
+    @AuditLog(module = "审核", action = "强制下架")
     public R<DiaryDetailVO> takedown(@AuthenticationPrincipal LoginUser operator,
                                      @PathVariable Long id,
                                      @Valid @RequestBody(required = false) AuditDecisionRequest request) {

@@ -55,9 +55,9 @@
 | 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度 |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
 | 运营 `OPERATOR` | 标签库只读（供标签选择器）；标签维护、公告、数据看板属后续迭代 |
-| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看 |
+| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看、操作审计日志查询（按模块/人/成败/时间筛选） |
 
-**已落地但清单里不显眼的两条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追。
+**已落地但清单里不显眼的三条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追；所有写操作都有审计记录，**被拒的越权尝试也记**，密码与令牌在入库前已完成脱敏。
 
 ## 接口文档
 
@@ -130,6 +130,13 @@
 | POST | `/api/admin/reports/{id}/reject` | 判定驳回，处理说明必填，不改动被举报日记 | `report:handle` |
 
 举报处理的三条约束：不能处理自己提交的举报；要联动下架必须另有 `diary:takedown`（"会判违规" ≠ "有权删内容"）；日记已不在"已发布"状态时只下结论、不再流转状态机，否则整笔处理会被回滚。
+
+审计日志（只读；写入由切面自动完成，没有修改或删除接口——可编辑的审计日志等于没有审计）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| GET | `/api/admin/operation-logs` | 分页查询，按模块/操作人/成败/关键词/时间筛选，按发生时间倒序 | `audit:log:view` |
+| GET | `/api/admin/operation-logs/modules` | 已出现过的模块名，供筛选下拉 | `audit:log:view` |
 
 ### 日记状态流转
 
@@ -253,7 +260,7 @@ cd backend
 mvn test
 ```
 
-当前 **246 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 10 秒：
+当前 **270 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -267,32 +274,33 @@ mvn test
 | `LoginAttemptRecorderTest` | 3 | 失败计数落库、到达阈值锁定并清零、阈值以下不锁 |
 | `OperatorSnapshotTest` | 4 | 顶级角色优先取（ADMIN > REVIEWER > OPERATOR > USER）、无角色记 UNKNOWN |
 | `TagApplicationServiceTest` | 2 | 标签列表映射、空库返回空列表而非 null |
+| `OperationLogServiceTest` | 6 | 分页越界收敛（page<1→1、size≤0→20）、size 上限 100、时间范围传反自动对调、空白归一为 null、查询条件原样透传、模块下拉 |
 | `DiaryControllerTest` | 8 | HTTP 契约：创建返回草稿、空标题/未来日期 400、详情与动作、分页透传、删除 data 为 null、409 与 403 的错误码映射 |
 | `AdminDiaryControllerTest` | 7 | 队列、通过时意见透传、省略请求体不报错、驳回缺理由 400、下架、审核流水、日记不存在 404 |
 | `AuthControllerTest` | 7 | 登录返回双令牌、失败统一 401/40101、空用户名 400、重名 409、弱密码被注解拦下、注册响应不含密码字段、登出透传身份 |
+| `AdminOperationLogControllerTest` | 5 | 默认分页参数、全部筛选条件绑定、size 超限由构造器收敛、时间范围传反自动对调、模块下拉 |
 | `UserTest` | 10 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
 | `JwtTokenProviderTest` | 8 | 双令牌签发互异、access 与 refresh 的 jti 不同、载荷完整还原、篡改签名、已过期、签发者不匹配、空串与非法格式 |
 | `PasswordStrengthValidatorTest` | 12 | 合法密码、纯数字、纯字母、过短、过长、含空格、含中文、null 交给 `@NotBlank`、8 位与 20 位边界 |
 | `DaytracePermissionEvaluatorTest` | 12 | 能力级与资源级两种用法、`:own` 后缀必过归属校验、未注册资源默认拒绝、匿名与无权限码拒绝 |
-| `UserManagementServiceTest` | 11 | 禁用自己、最后一个管理员保护、重复操作幂等、角色分配后令牌版本递增与缓存清理 |
-| `RoleManagementServiceTest` | 6 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
+| `OperationLogAspectTest` | 7 | 成功留痕（操作人/路径/IP/耗时）、失败原样抛出且记 success=false、密码遮成 `***` 且正文无明文、未认证从请求体补用户名、无 HTTP 上下文不报错、摘要截断到 1000、写日志失败不影响业务返回值 |
+| `SensitiveDataMaskerTest` | 6 | password 字段脱敏、`new_password`/`refreshToken`/`apiKey`/`authorization`/`pwd` 等衍生写法命中、username/title/content 不误伤、嵌套对象与数组逐项脱敏、不改动调用方原对象 |
 | `DiaryTest` | 20 | 新建校验、字数按码点计（emoji 算 1 个）、可编辑状态边界、状态流转时可见性的连带变化、归属校验 |
 | `DiaryStateMachineTest` | 40 | 8 条合法转移 × 结果校验、28 条非法转移 × 抛 409、终态无可用动作、动作清单与转移表一致 |
 | `ReportTest` | 14 | 举报理由必填与长度、目标/举报人非空、判定成立与驳回、处理是终态、处理说明必填、状态解析 |
-| `ReportApplicationServiceTest` | 9 | 举报落库、不能举报自己、草稿与私密不可举报、重复举报 409、目标不存在 404、我的举报只含本人 |
-| `ReportHandleServiceTest` | 10 | 判定成立/驳回、联动下架、无 `diary:takedown` 拒绝下架、日记已转私密/已删时跳过下架、不能处理自己的举报、重复处理 409 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段，`mvn test` 后直接打开即可）。
 
-实测数字（2026-12-06，246 个用例）：
+实测数字（2026-12-06，270 个用例）：
 
 | 范围 | 行覆盖 | 说明 |
 |---|---|---|
-| **Application Service 层** | **98.4%**（437/444） | 任务书要求 ≥60%，10 个服务里 5 个 100% |
+| **Application Service 层** | **98.4%**（439/446） | 任务书要求 ≥60%，共 11 个服务 |
 | **Domain 层** | **98.0%**（295/301） | 聚合根、状态机、值对象 |
-| Interfaces 层 | 42.5%（51/120） | 三个 Controller 的 HTTP 契约已测，DTO/schema 类不计 |
-| Infrastructure 层 | 13.2%（100/756） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
-| 整体 | 56.4%（981/1739） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
+| 审计切面与脱敏 | 89.2%（99/111） | 切面 85.9%、脱敏器 100%；未覆盖的全部是异常降级分支 |
+| Interfaces 层 | 43.4%（53/122） | 四个 Controller 的 HTTP 契约已测，DTO/schema 类不计 |
+| Infrastructure 层 | 21.1%（199/944） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
+| 整体 | 56.5%（1101/1947） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
 
 > 未覆盖的 7 行 Service 代码全部是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
 

@@ -5,6 +5,7 @@ import com.daytrace.application.query.PageResult;
 import com.daytrace.application.query.UserListItem;
 import com.daytrace.application.query.UserListQuery;
 import com.daytrace.application.service.UserManagementService;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.AssignRolesRequest;
 import com.daytrace.interfaces.dto.ChangeStatusRequest;
 import com.daytrace.interfaces.dto.R;
@@ -36,6 +37,10 @@ import java.util.List;
  *
  * <p>{@code @PreAuthorize} 的失败由 {@code GlobalExceptionHandler} 转成 403 JSON，
  * 前端不需要处理 302 跳转。
+ *
+ * <p><b>这三个写接口是越权的重灾区</b>，因此全部记审计：禁用账号、解锁、改角色
+ * 都能直接改变一个人的权限，出了问题必须能回答"是谁在几点动的手"。
+ * 注意"尝试越权"同样会留痕（记为失败），这是审计日志相对业务表最大的价值。
  */
 @Tag(name = "用户管理", description = "后台用户列表、状态变更、解锁与角色分配")
 @RestController
@@ -71,6 +76,7 @@ public class AdminUserController {
                     + "不能禁用自己，也不能禁用最后一个可用管理员。")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "变更账号状态")
     public R<UserListItem> changeStatus(@AuthenticationPrincipal LoginUser operator,
                                         @PathVariable Long id,
                                         @Valid @RequestBody ChangeStatusRequest request) {
@@ -80,6 +86,7 @@ public class AdminUserController {
     @Operation(summary = "手动解锁", description = "清零失败计数并解除时间锁定，用户无需等待锁定到期。")
     @PostMapping("/{id}/unlock")
     @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "解锁账号")
     public R<UserListItem> unlock(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
         return R.ok(userManagementService.unlock(operator.id(), id));
     }
@@ -89,6 +96,7 @@ public class AdminUserController {
                     + "否则被降级的用户还能凭旧令牌继续使用原有权限。")
     @PutMapping("/{id}/roles")
     @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "分配角色")
     public R<UserListItem> assignRoles(@AuthenticationPrincipal LoginUser operator,
                                        @PathVariable Long id,
                                        @Valid @RequestBody AssignRolesRequest request) {

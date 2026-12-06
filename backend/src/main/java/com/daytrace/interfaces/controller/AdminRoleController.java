@@ -4,6 +4,7 @@ import com.daytrace.application.dto.PermissionVO;
 import com.daytrace.application.dto.RoleVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.service.RoleManagementService;
+import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.ReplacePermissionsRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +28,10 @@ import java.util.List;
  *
  * <p>权限矩阵页需要两个集合：全部权限点（行）× 全部角色及其已授权限（列）。
  * 这两个接口一次给全，前端不必为每个角色发一次请求。
+ *
+ * <p>「重设角色权限」是整个系统里权限最大的一步操作：一次提交能让某个角色下的所有用户
+ * 同时获得或失去一类能力，而且会递增令牌版本让改动立即生效。它必须留审计 ——
+ * 出问题时，"谁在什么时候把 {@code diary:takedown} 加给了 REVIEWER" 要能查到人。
  */
 @Tag(name = "角色权限", description = "角色列表、权限点清单与角色授权调整")
 @RestController
@@ -57,6 +62,7 @@ public class AdminRoleController {
                     + "改动会让该角色下所有用户的令牌失效，权限立即生效。")
     @PutMapping("/roles/{id}/permissions")
     @PreAuthorize("hasPermission(null, 'role:manage')")
+    @AuditLog(module = "角色权限", action = "重设角色权限")
     public R<RoleVO> replacePermissions(@AuthenticationPrincipal LoginUser operator,
                                         @PathVariable Long id,
                                         @Valid @RequestBody ReplacePermissionsRequest request) {
