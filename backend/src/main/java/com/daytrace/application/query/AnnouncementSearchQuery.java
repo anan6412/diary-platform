@@ -1,6 +1,10 @@
 package com.daytrace.application.query;
 
+import com.daytrace.domain.exception.BusinessException;
+import com.daytrace.domain.exception.ErrorCode;
 import com.daytrace.domain.model.AnnouncementStatus;
+
+import java.util.Locale;
 
 /**
  * 公告列表查询条件。
@@ -41,10 +45,26 @@ public record AnnouncementSearchQuery(
     /** 管理端列表：状态可选，支持关键字与置顶筛选。 */
     public static AnnouncementSearchQuery admin(
             int page, int size, String status, Boolean pinnedOnly, String keyword) {
-        AnnouncementStatus normalized = status == null || status.isBlank()
-                ? null
-                : AnnouncementStatus.valueOf(status.trim().toUpperCase());
-        return new AnnouncementSearchQuery(page, size, normalized,
+        return new AnnouncementSearchQuery(page, size, parseStatus(status),
                 Boolean.TRUE.equals(pinnedOnly), keyword);
+    }
+
+    /**
+     * 状态入参解析：大小写不敏感；写错状态名直接 400，而不是让它冒成 500。
+     *
+     * <p>{@code Enum.valueOf} 抛的是 {@link IllegalArgumentException}，
+     * 全局异常处理没有针对它的分支，会落到 {@code Exception} 兜底变成"系统内部错误"，
+     * 客户端拿不到"是参数写错了"这个信息。与 {@code DiarySearchQuery#normalizeStatus} 保持一致口径。
+     */
+    private static AnnouncementStatus parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
+        }
+        String value = status.trim().toUpperCase(Locale.ROOT);
+        try {
+            return AnnouncementStatus.valueOf(value);
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "未知的公告状态：" + status);
+        }
     }
 }

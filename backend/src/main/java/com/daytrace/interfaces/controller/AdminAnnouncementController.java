@@ -32,10 +32,12 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 公告管理接口（运营 / 管理员）。
  *
- * <p>读用 {@code announcement:read}、写用 {@code announcement:manage}：
- * 与 {@code AdminReportController} 的"看和判分开"同一思路，
- * 让"只能看不能改"的观察角色也能进管理列表。
- * 实际角色授权中只有 OPERATOR 与 ADMIN 持有 manage 码。
+ * <p><b>读写统一要求 {@code announcement:manage}。</b>
+ * 最初读接口用的是 {@code announcement:read}，但那个码已授予 USER 角色（前台看公告要用），
+ * 结果是任何登录用户都能调管理端列表、按 {@code status=OFFLINE} 筛出已下线公告，
+ * 与前端路由「管理页要求 manage」的守卫也对不上。
+ * 项目里 {@code diary:read:all}、{@code report:read:all} 都是给管理端单独发的码，
+ * 这里没有引入新码，直接把读也收到 manage 上：播种数据里只有 OPERATOR 与 ADMIN 持有它。
  *
  * <p>所有写操作标注 {@code @AuditLog}，写入 {@code sys_operation_log}：
  * 公告是平台对外发声，谁在什么时候发了/撤了什么，必须可追溯。
@@ -52,7 +54,7 @@ public class AdminAnnouncementController {
 
     @Operation(summary = "公告管理列表", description = "包含已下线公告；可按状态、置顶位、标题关键字筛选。")
     @GetMapping
-    @PreAuthorize("hasPermission(null, 'announcement:read')")
+    @PreAuthorize("hasPermission(null, 'announcement:manage')")
     public R<PageResult<AnnouncementVO>> list(
             @RequestParam(defaultValue = "1") @Min(1) int page,
             @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size,
@@ -65,7 +67,7 @@ public class AdminAnnouncementController {
 
     @Operation(summary = "公告管理详情", description = "可查看已下线公告的完整内容。")
     @GetMapping("/{id}")
-    @PreAuthorize("hasPermission(null, 'announcement:read')")
+    @PreAuthorize("hasPermission(null, 'announcement:manage')")
     public R<AnnouncementVO> detail(@PathVariable Long id) {
         return R.ok(announcementService.adminDetail(id));
     }

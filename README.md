@@ -52,12 +52,12 @@
 | 角色 | 已实现 |
 |---|---|
 | 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
-| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度 |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告 |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
-| 运营 `OPERATOR` | 标签库只读（供标签选择器）；标签维护、公告、数据看板属后续迭代 |
-| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看、操作审计日志查询（按模块/人/成败/时间筛选） |
+| 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库只读（供标签选择器）；标签维护与数据看板属后续迭代 |
+| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
 
-**已落地但清单里不显眼的三条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追；所有写操作都有审计记录，**被拒的越权尝试也记**，密码与令牌在入库前已完成脱敏。
+**已落地但清单里不显眼的四条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追；所有写操作都有审计记录，**被拒的越权尝试也记**，密码与令牌在入库前已完成脱敏；公告的「置顶 ⇒ 前台可见」由领域对象自己维护——下线时自动收回置顶位，已下线公告不允许置顶。
 
 ## 接口文档
 
@@ -137,6 +137,25 @@
 |---|---|---|---|
 | GET | `/api/admin/operation-logs` | 分页查询，按模块/操作人/成败/关键词/时间筛选，按发生时间倒序 | `audit:log:view` |
 | GET | `/api/admin/operation-logs/modules` | 已出现过的模块名，供筛选下拉 | `audit:log:view` |
+
+公告（前台只读已发布；管理端读写都要求 `announcement:manage`）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| GET | `/api/announcements` | 前台列表，置顶优先、同组按发布时间倒序，只含已发布 | `announcement:read` |
+| GET | `/api/announcements/pinned` | 置顶区，供首页公告条 | `announcement:read` |
+| GET | `/api/announcements/{id}` | 前台详情；已下线公告按不存在处理（40409） | `announcement:read` |
+| GET | `/api/admin/announcements` | 管理端列表，可按状态/置顶/标题关键字筛选，含已下线 | `announcement:manage` |
+| GET | `/api/admin/announcements/{id}` | 管理端详情，可查看已下线公告全文 | `announcement:manage` |
+| POST | `/api/admin/announcements` | 发布，发布人取登录态，默认不置顶 | `announcement:manage` |
+| PUT | `/api/admin/announcements/{id}` | 改标题与正文，不动状态和置顶位 | `announcement:manage` |
+| POST | `/api/admin/announcements/{id}/pin` | 置顶；已下线的公告不能置顶（40909） | `announcement:manage` |
+| POST | `/api/admin/announcements/{id}/unpin` | 取消置顶 | `announcement:manage` |
+| POST | `/api/admin/announcements/{id}/offline` | 下线，同时自动收回置顶位 | `announcement:manage` |
+| POST | `/api/admin/announcements/{id}/republish` | 重新发布，不自动恢复置顶 | `announcement:manage` |
+| DELETE | `/api/admin/announcements/{id}` | 软删除，记录留库可追溯 | `announcement:manage` |
+
+公告的两条不变量写在领域对象里，不靠调用方自觉：**已下线的公告不能置顶**；**下线时自动取消置顶**。管理端的读也收在 `announcement:manage` 上——`announcement:read` 已授予 `USER`（前台看公告要用），若用它守管理端，任何登录用户都能筛出已下线公告。
 
 ### 日记状态流转
 
@@ -260,7 +279,7 @@ cd backend
 mvn test
 ```
 
-当前 **270 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
+当前 **301 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -288,21 +307,24 @@ mvn test
 | `DiaryTest` | 20 | 新建校验、字数按码点计（emoji 算 1 个）、可编辑状态边界、状态流转时可见性的连带变化、归属校验 |
 | `DiaryStateMachineTest` | 40 | 8 条合法转移 × 结果校验、28 条非法转移 × 抛 409、终态无可用动作、动作清单与转移表一致 |
 | `ReportTest` | 14 | 举报理由必填与长度、目标/举报人非空、判定成立与驳回、处理是终态、处理说明必填、状态解析 |
+| `AnnouncementServiceTest` | 10 | 发布人取登录态、置顶落库、下线连带清置顶、删除先校验存在、前台详情隐藏下线公告、前台两个列表强制已发布 |
+| `AnnouncementTest` | 13 | 标题/正文必填与长度上限（按码点）、发布默认不置顶、编辑不动状态与置顶、下线自动清置顶、下线态禁止置顶、重新发布不恢复置顶 |
+| `AnnouncementSearchQueryTest` | 8 | 前台两个工厂方法的强制约束、管理端状态大小写不敏感、**状态写错抛业务异常而非 500**、分页与关键字规范化 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段，`mvn test` 后直接打开即可）。
 
-实测数字（2026-12-06，270 个用例）：
+实测数字（2026-12-07，301 个用例）：
 
 | 范围 | 行覆盖 | 说明 |
 |---|---|---|
-| **Application Service 层** | **98.4%**（439/446） | 任务书要求 ≥60%，共 11 个服务 |
-| **Domain 层** | **98.0%**（295/301） | 聚合根、状态机、值对象 |
+| **Application Service 层** | **96.1%**（468/487） | 任务书要求 ≥60%，共 12 个服务；`AnnouncementService` 70.7%，其余多为 100% |
+| **Domain 层** | **97.5%**（347/356） | 聚合根、状态机、值对象 |
 | 审计切面与脱敏 | 89.2%（99/111） | 切面 85.9%、脱敏器 100%；未覆盖的全部是异常降级分支 |
-| Interfaces 层 | 43.4%（53/122） | 四个 Controller 的 HTTP 契约已测，DTO/schema 类不计 |
-| Infrastructure 层 | 21.1%（199/944） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
-| 整体 | 56.5%（1101/1947） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
+| Interfaces 层 | 38.7%（53/137） | 五个 Controller 的 HTTP 契约已测；公告两个 Controller 只有端到端冒烟覆盖 |
+| Infrastructure 层 | 19.5%（199/1022） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
+| 整体 | 55.9%（1210/2164） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
 
-> 未覆盖的 7 行 Service 代码全部是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
+> 未覆盖的 Service 代码主要是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
 
 覆盖率报告截图：
 
