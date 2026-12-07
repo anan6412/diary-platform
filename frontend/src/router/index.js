@@ -44,6 +44,18 @@ const routes = [
     meta: { requiresAuth: true, permission: 'diary:audit', title: '审核台' }
   },
   {
+    path: '/announcements',
+    name: 'announcements',
+    component: () => import('@/views/AnnouncementListView.vue'),
+    meta: { requiresAuth: true, permission: 'announcement:read', title: '公告' }
+  },
+  {
+    path: '/admin/announcements',
+    name: 'announcement-admin',
+    component: () => import('@/views/AdminAnnouncementView.vue'),
+    meta: { requiresAuth: true, permission: 'announcement:manage', title: '公告管理' }
+  },
+  {
     path: '/rbac',
     name: 'rbac',
     component: () => import('@/views/RbacView.vue'),

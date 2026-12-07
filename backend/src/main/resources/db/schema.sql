@@ -248,7 +248,10 @@ CREATE TABLE `announcement`
     `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     `deleted`    TINYINT      NOT NULL DEFAULT 0,
     PRIMARY KEY (`id`),
-    KEY `idx_ann_status_pinned` (`status`, `pinned`, `created_at`),
+    -- 列表查询覆盖索引：status/deleted 等值过滤 + pinned/created_at 联合降序，
+    -- 与前台「置顶优先、同组按最新」的 ORDER BY pinned DESC, created_at DESC 完全对齐，
+    -- 免 filesort；deleted 放进索引是因为逻辑删除会给每条 select 自动追加 deleted = 0。
+    KEY `idx_ann_status_pinned` (`status`, `deleted`, `pinned` DESC, `created_at` DESC),
     CONSTRAINT `fk_ann_publisher` FOREIGN KEY (`publisher_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='公告表';
