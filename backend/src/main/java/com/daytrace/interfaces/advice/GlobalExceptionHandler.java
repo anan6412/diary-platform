@@ -16,6 +16,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -75,6 +76,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<R<Void>> handleMissingParam(MissingServletRequestParameterException e) {
         return badRequest("缺少必填参数：" + e.getParameterName());
+    }
+
+    /**
+     * 查询参数 / 路径变量的类型转换失败，例如 {@code ?days=abc}、{@code /diaries/xyz}。
+     *
+     * <p>这一类原来会落到兜底处理器，客户端拿到 500 —— 端点本身没坏，是调用方传错了，
+     * 500 会让前端误判成"服务挂了"并触发重试，日志里也跟着多一条带堆栈的 error。
+     * 回 400 才是正确的语义：告诉调用方参数格式不对，别重试。
+     *
+     * <p>只回参数名，不回具体的转换异常信息：后者会把内部类型（Long/Integer）暴露出去。
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<R<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        return badRequest("参数 " + e.getName() + " 的格式不正确");
     }
 
     /** JSON 语法错误或类型不匹配（例如把字符串塞进数字字段）。 */

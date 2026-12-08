@@ -195,6 +195,17 @@ class DiaryControllerTest {
                 .andExpect(jsonPath("$.code").value(40304));
     }
 
+    @Test
+    @DisplayName("分页参数不是数字：400 而不是 500")
+    void nonNumericPageIsBadRequest() throws Exception {
+        // 端点本身没坏，是调用方传错了。回 500 会让前端以为服务挂了并触发重试。
+        mockMvc.perform(get("/api/diaries").param("page", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40000));
+
+        verify(diaryApplicationService, never()).listOwn(any(), anyInt(), anyInt(), any(), any(), any());
+    }
+
     /* ---------------- 构造工具 ---------------- */
 
     private static DiaryDetailVO detailVo(String status, String label) {
