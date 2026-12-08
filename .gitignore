@@ -33,6 +33,10 @@ application-local.yaml
 *.p12
 *.jks
 
+# ---------- 本地开发辅助（非交付代码）----------
+frontend/mock-server.mjs
+frontend/mock.log
+
 # ---------- 日志与运行时数据 ----------
 logs/
 *.log
