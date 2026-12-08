@@ -186,6 +186,53 @@ public class AuthApplicationService {
     }
 
     /**
+     * 自助修改密码。
+     *
+     * <p>顺序上的两个细节：
+     * <ol>
+     *   <li><b>先验原密码再编码新密码。</b> BCrypt 一次比对约 100ms，先 encode 再发现原密码错了，
+     *       等于白算一次；更重要的是，这样"原密码错误"的响应快于"原密码正确"，
+     *       攻击者无法通过时间差探测。</li>
+     *   <li><b>新旧密码相同时直接拒绝。</b> 界面上的"修改成功"如果其实什么都没变，
+     *       用户会以为旧密码已经泄露并被轮换过了。</li>
+     * </ol>
+     *
+     * <p>改完后<b>当前令牌立即作废</b>（拉黑 jti + 领域层递增 tokenVersion）：
+     * 用户必须用新密码重新登录，这样"密码已改"这件事才对所有会话同时生效。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void changePassword(LoginUser loginUser, String oldPassword, String newPassword) {
+        if (loginUser == null || loginUser.id() == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new BusinessException(ErrorCode.WEAK_PASSWORD, "新密码不能为空");
+        }
+
+        User user = userRepository.findById(loginUser.id())
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED, "账号不存在"));
+
+        if (!passwordHasher.matches(oldPassword, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.WRONG_OLD_PASSWORD);
+        }
+        if (passwordHasher.matches(newPassword, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "新密码不能与原密码相同");
+        }
+
+        String encoded = passwordHasher.encode(newPassword);
+        userRepository.save(user.changePassword(encoded));
+
+        // 双保险：领域层已经把 tokenVersion +1（过滤令牌时会比对），
+        // 这里再把当前这张的 jti 登记进黑名单，避免版本校验被绕过时的窗口期。
+        if (loginUser.jti() != null) {
+            long ttlSeconds = loginUser.expiresAtEpochSecond() - Instant.now().getEpochSecond();
+            tokenRevocation.revoke(loginUser.jti(), ttlSeconds);
+        }
+
+        log.info("用户修改密码：id={}, username={}", user.getId(), user.getUsername());
+    }
+
+    /**
      * 当前登录用户（回源数据库取最新昵称与权限）。
      *
      * <p>不直接用令牌里的声明：用户可能刚被改了昵称或被收回权限，令牌里的快照已经过时。

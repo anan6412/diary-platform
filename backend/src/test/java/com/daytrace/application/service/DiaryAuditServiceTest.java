@@ -306,7 +306,7 @@ class DiaryAuditServiceTest {
     private static DiaryDetail detail(Long id, Long authorId, DiaryStatus status, boolean publicVisible) {
         return new DiaryDetail(id, authorId, "冬日窗边", "今天的风很冷", null, null,
                 status.name(), publicVisible, LocalDate.now(), 6,
-                List.of(new Tag(1L, "日常", "#378ADD")), null, LocalDateTime.now(), null);
+                List.of(new Tag(1L, "日常", "#378ADD", null)), null, LocalDateTime.now(), null);
     }
 
     private static DiaryListItem listItem(DiaryStatus status) {

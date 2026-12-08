@@ -12,6 +12,7 @@ import com.daytrace.application.service.AuthApplicationService;
 import com.daytrace.domain.exception.BusinessException;
 import com.daytrace.domain.exception.ErrorCode;
 import com.daytrace.interfaces.annotation.AuditLog;
+import com.daytrace.interfaces.dto.ChangePasswordRequest;
 import com.daytrace.interfaces.dto.LoginRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.RefreshTokenRequest;
@@ -24,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -119,5 +121,17 @@ public class AuthController {
     @GetMapping("/email-available")
     public R<Boolean> emailAvailable(@RequestParam String email) {
         return R.ok(authApplicationService.isEmailAvailable(email));
+    }
+
+    @Operation(summary = "修改密码",
+            description = "需提供原密码。新密码需 8-20 位且含字母和数字，且不能与原密码相同。"
+                    + "修改成功后当前令牌立即失效，必须用新密码重新登录。",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @PutMapping("/password")
+    @AuditLog(module = "认证", action = "修改密码")
+    public R<Void> changePassword(@AuthenticationPrincipal LoginUser loginUser,
+                                  @Valid @RequestBody ChangePasswordRequest request) {
+        authApplicationService.changePassword(loginUser, request.oldPassword(), request.newPassword());
+        return R.ok();
     }
 }

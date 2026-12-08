@@ -126,6 +126,27 @@ public class User {
     }
 
     /**
+     * 修改密码。
+     *
+     * <p>两个约束在这里而不是在应用层表达：
+     * <ul>
+     *   <li><b>只换哈希、不碰其它字段</b>——改密不该顺手清掉失败计数或锁定状态，
+     *       "登录失败 4 次后改密码"和"密码改成功了所以失败次数归零"是两件事；</li>
+     *   <li><b>必须递增令牌版本</b>——改密的语义就是"我之前的所有会话都不再可信"。
+     *       只改哈希的话，攻击者手里那张还没过期的令牌照样能用到过期为止。</li>
+     * </ul>
+     *
+     * @param newPasswordHash 已经过 BCrypt 编码的新密码，禁止传明文
+     */
+    public User changePassword(String newPasswordHash) {
+        if (newPasswordHash == null || newPasswordHash.isBlank()) {
+            throw new BusinessException(ErrorCode.WEAK_PASSWORD, "新密码不能为空");
+        }
+        return new User(id, username, email, newPasswordHash, nickname, status,
+                failedLoginCount, lockedUntil, tokenVersion + 1);
+    }
+
+    /**
      * 管理员禁用账号。
      *
      * <p>同时递增令牌版本——这是"禁用立即生效"的唯一手段。只把 {@code status} 改成 0 的话，

@@ -90,6 +90,12 @@ public class DiaryTagRepositoryImpl implements DiaryTagRepository {
                 .forEach(diaryTagMapper::insert);
     }
 
+    @Override
+    public int removeByTagId(Long tagId) {
+        return diaryTagMapper.delete(Wrappers.<DiaryTagPO>lambdaQuery()
+                .eq(DiaryTagPO::getTagId, tagId));
+    }
+
     private List<Tag> toTags(List<Long> tagIds) {
         return tagMapper.selectBatchIds(tagIds).stream()
                 .map(DiaryTagRepositoryImpl::toDomain)
@@ -97,6 +103,6 @@ public class DiaryTagRepositoryImpl implements DiaryTagRepository {
     }
 
     private static Tag toDomain(TagPO po) {
-        return new Tag(po.getId(), po.getName(), po.getColor());
+        return new Tag(po.getId(), po.getName(), po.getColor(), po.getCreatedBy());
     }
 }

@@ -56,7 +56,14 @@ public enum ErrorCode {
 
     /* ---------- 公告 ---------- */
     ANNOUNCEMENT_NOT_FOUND(404, 40409, "公告不存在"),
-    ANNOUNCEMENT_NOT_PUBLISHED(409, 40909, "公告未发布，不能置顶");
+    ANNOUNCEMENT_NOT_PUBLISHED(409, 40909, "公告未发布，不能置顶"),
+
+    /* ---------- 标签（运营维护） ---------- */
+    /** 重名判断含已软删除的标签：{@code uk_tag_name} 唯一索引不带 {@code deleted} 列。 */
+    TAG_NAME_EXISTS(409, 40910, "标签名已被占用"),
+
+    /* ---------- 账号自助 ---------- */
+    WRONG_OLD_PASSWORD(400, 40005, "原密码不正确");
 
     private final int httpStatus;
     private final int code;

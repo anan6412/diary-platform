@@ -439,6 +439,107 @@ class AuthApplicationServiceTest {
         assertTrue(service.isEmailAvailable("alice@example.com"));
     }
 
+    /* ---------------- 自助修改密码 ---------------- */
+
+    private static final String NEW_HASH = "$2b$10$zyxwvutsrqponmlkjihgfe";
+
+    private static final long TEN_MINUTES = 600L;
+
+    @Test
+    @DisplayName("改密成功：写入新哈希、令牌版本 +1、当前令牌立即拉黑")
+    void changePasswordRotatesHashAndToken() {
+        long expiresAt = Instant.now().getEpochSecond() + TEN_MINUTES;
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(passwordHasher.matches("User@123", HASH)).thenReturn(true);
+        when(passwordHasher.matches("NewPass123", HASH)).thenReturn(false);
+        when(passwordHasher.encode("NewPass123")).thenReturn(NEW_HASH);
+
+        service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), "jti-pwd", expiresAt),
+                "User@123", "NewPass123");
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        assertEquals(NEW_HASH, captor.getValue().getPasswordHash(), "落库的必须是新哈希");
+        assertEquals(1, captor.getValue().getTokenVersion(), "改密必须让旧令牌全部失效");
+        assertEquals(0, captor.getValue().getFailedLoginCount(), "改密不该顺手清失败计数");
+
+        ArgumentCaptor<Long> ttl = ArgumentCaptor.forClass(Long.class);
+        verify(tokenRevocation).revoke(eq("jti-pwd"), ttl.capture());
+        assertTrue(ttl.getValue() <= TEN_MINUTES && ttl.getValue() > TEN_MINUTES - 10);
+    }
+
+    @Test
+    @DisplayName("原密码不对：40005，不编码新密码也不落库")
+    void changePasswordRejectsWrongOldPassword() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(passwordHasher.matches("Wrong123", HASH)).thenReturn(false);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), "jti-pwd", 0L),
+                "Wrong123", "NewPass123"));
+
+        assertEquals(ErrorCode.WRONG_OLD_PASSWORD, e.getErrorCode());
+        verify(passwordHasher, never()).encode(any());
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(tokenRevocation);
+    }
+
+    @Test
+    @DisplayName("新旧密码相同：拒绝，界面上的「修改成功」不能是假的")
+    void changePasswordRejectsSamePassword() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(passwordHasher.matches("User@123", HASH)).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), "jti-pwd", 0L),
+                "User@123", "User@123"));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, e.getErrorCode());
+        verify(passwordHasher, never()).encode(any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("新密码为空白：40001，连库都不查")
+    void changePasswordRejectsBlankNewPassword() {
+        BusinessException e = assertThrows(BusinessException.class, () -> service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), "jti-pwd", 0L),
+                "User@123", "   "));
+
+        assertEquals(ErrorCode.WEAK_PASSWORD, e.getErrorCode());
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    @DisplayName("账号已被删除：401，不泄露「用户不存在」的细节")
+    void changePasswordRejectsMissingUser() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), "jti-pwd", 0L),
+                "User@123", "NewPass123"));
+
+        assertEquals(ErrorCode.UNAUTHORIZED, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("令牌没有 jti：只靠 tokenVersion 失效，不误调黑名单")
+    void changePasswordWithoutJtiSkipsBlacklist() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(passwordHasher.matches("User@123", HASH)).thenReturn(true);
+        when(passwordHasher.matches("NewPass123", HASH)).thenReturn(false);
+        when(passwordHasher.encode("NewPass123")).thenReturn(NEW_HASH);
+
+        service.changePassword(
+                new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of(), null, 0L),
+                "User@123", "NewPass123");
+
+        verify(userRepository).save(any());
+        verifyNoInteractions(tokenRevocation);
+    }
+
     /* ---------------- 构造工具 ---------------- */
 
     private static User activeUser() {

@@ -117,8 +117,8 @@ class DiaryApplicationServiceTest {
     @DisplayName("新建带标签：校验通过后覆盖式写入关联")
     void createWithTags() {
         List<Long> tagIds = List.of(1L, 2L);
-        when(tagRepository.findByIds(any())).thenReturn(List.of(new Tag(1L, "日常", "#378ADD"),
-                new Tag(2L, "冬日", "#F0993E")));
+        when(tagRepository.findByIds(any())).thenReturn(List.of(new Tag(1L, "日常", "#378ADD", null),
+                new Tag(2L, "冬日", "#F0993E", null)));
         when(diaryRepository.save(any())).thenAnswer(invocation -> withId(invocation.getArgument(0), DIARY_ID));
         when(diaryQueryPort.findDetail(DIARY_ID))
                 .thenReturn(Optional.of(detail(DIARY_ID, AUTHOR_ID, DiaryStatus.DRAFT, true, tagIds)));
@@ -133,7 +133,7 @@ class DiaryApplicationServiceTest {
     @Test
     @DisplayName("提交了不存在的标签：404，不静默丢弃，也不落库")
     void createRejectsUnknownTag() {
-        when(tagRepository.findByIds(any())).thenReturn(List.of(new Tag(1L, "日常", "#378ADD")));
+        when(tagRepository.findByIds(any())).thenReturn(List.of(new Tag(1L, "日常", "#378ADD", null)));
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.create(author,
                 new DiaryCreateCommand("冬日窗边", "今天的风很冷", LocalDate.now(), true, List.of(1L, 99L))));
@@ -433,14 +433,14 @@ class DiaryApplicationServiceTest {
 
     private static DiaryDetail detail(Long id, Long authorId, DiaryStatus status, boolean publicVisible,
                                      List<Long> tagIds) {
-        List<Tag> tags = tagIds.stream().map(tagId -> new Tag(tagId, "标签" + tagId, "#378ADD")).toList();
+        List<Tag> tags = tagIds.stream().map(tagId -> new Tag(tagId, "标签" + tagId, "#378ADD", null)).toList();
         return new DiaryDetail(id, authorId, "冬日窗边", "今天的风很冷", null, null,
                 status.name(), publicVisible, LocalDate.now(), 6, tags, null, LocalDateTime.now(), null);
     }
 
     private static DiaryListItem listItem(DiaryStatus status) {
         return new DiaryListItem(DIARY_ID, "冬日窗边", "今天的风很冷", null, status.name(), true,
-                LocalDate.now(), 6, List.of(new Tag(1L, "日常", "#378ADD")), null,
+                LocalDate.now(), 6, List.of(new Tag(1L, "日常", "#378ADD", null)), null,
                 LocalDateTime.now(), null);
     }
 }
