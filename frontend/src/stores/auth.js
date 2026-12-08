@@ -18,13 +18,19 @@ export const useAuthStore = defineStore('auth', () => {
     return permissions.value.includes(code)
   }
 
+  async function doRegister(payload) {
+    return authApi.register(payload)
+  }
+
   async function doLogin(payload) {
-    const data = await authApi.login(payload)
-    token.value = data.token
-    localStorage.setItem(TOKEN_KEY, data.token)
-    user.value = data.user
-    permissions.value = data.permissions || []
-    return data
+    const result = await authApi.login(payload)
+    // 后端 LoginResult = { token: { accessToken, refreshToken, ... }, user: MeVO }
+    // MeVO 自带 roles / permissions，登录成功后无需再请求 /me
+    token.value = result.token.accessToken
+    localStorage.setItem(TOKEN_KEY, token.value)
+    user.value = result.user
+    permissions.value = result.user?.permissions || []
+    return result
   }
 
   async function loadProfile() {
@@ -33,7 +39,8 @@ export const useAuthStore = defineStore('auth', () => {
       authApi.fetchPermissions()
     ])
     user.value = me
-    permissions.value = perms
+    // /me/permissions 返回 PermissionsVO = { roles, permissions }
+    permissions.value = perms?.permissions || []
   }
 
   async function doLogout() {
@@ -60,6 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
     roles,
     isLoggedIn,
     hasPermission,
+    doRegister,
     doLogin,
     doLogout,
     loadProfile,
