@@ -91,4 +91,72 @@ public class RoleManagementService {
                 role.code(), requested.size(), affectedUsers.size(), operatorId);
         return RoleVO.of(role, roleRepository.findPermissionIdsByRoleId(roleId));
     }
+
+    /**
+     * 新建自定义角色。
+     *
+     * <p>新角色<b>没有任何权限</b>，这一点必须在答辩时讲清楚：角色只是权限的容器，
+     * 建完还要去权限矩阵里勾选，用户的令牌才会带上对应的权限码。
+     * 若一建好就自动继承某些权限，等于给了"绕过权限矩阵悄悄提权"的通道。
+     *
+     * <p>code 由领域层统一转大写并校验格式，因为它是 {@code @PreAuthorize} 的判断依据。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RoleVO create(Long operatorId, String code, String name) {
+        Role role = Role.create(code, name);
+        if (roleRepository.existsByCode(role.code())) {
+            throw new BusinessException(ErrorCode.ROLE_CODE_EXISTS);
+        }
+        Role saved = roleRepository.save(role);
+        log.info("新建角色：code={}, name={}, operatorId={}", saved.code(), saved.name(), operatorId);
+        return RoleVO.of(saved, List.of());
+    }
+
+    /**
+     * 修改角色名称。
+     *
+     * <p>允许改内置角色的中文名（"内容审核员" → "审核员"只是换个标签），
+     * 但 code 永远不改 —— 改了之后所有 {@code hasRole('REVIEWER')} 都会失效，
+     * 而这类失效不会报错，只会表现为"某人突然什么都没权限了"。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RoleVO rename(Long operatorId, Long roleId, String name) {
+        Role role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROLE_NOT_FOUND));
+        Role renamed = role.rename(name);
+        roleRepository.save(renamed);
+        log.info("角色改名：id={}, {} -> {}, operatorId={}", roleId, role.name(), renamed.name(), operatorId);
+        return RoleVO.of(renamed, roleRepository.findPermissionIdsByRoleId(roleId));
+    }
+
+    /**
+     * 删除自定义角色。
+     *
+     * <p>三条护栏，每条都对应一次真实会出事的操作：
+     * <ol>
+     *   <li><b>ADMIN 角色不可删</b> —— 它是权限的兜底来源，删了就没人能管理角色了；</li>
+     *   <li><b>内置角色不可删</b> —— 代码里到处引用 {@code USER} / {@code REVIEWER} 这些编码，
+     *       删掉角色后这些判断永远不会成立；</li>
+     *   <li><b>有用户在用不可删</b> —— {@code sys_role} 没有逻辑删除列，这一行会真的消失，
+     *       那些 {@code sys_user_role} 行会变成孤儿，用户登录时拿不到任何角色。</li>
+     * </ol>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long operatorId, Long roleId) {
+        Role role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ROLE_NOT_FOUND));
+        if (role.isAdmin()) {
+            throw new BusinessException(ErrorCode.ROLE_ADMIN_PROTECTED);
+        }
+        if (role.builtIn()) {
+            throw new BusinessException(ErrorCode.BUILT_IN_ROLE_IMMUTABLE);
+        }
+        long users = roleRepository.countUsersByRoleId(roleId);
+        if (users > 0) {
+            throw new BusinessException(ErrorCode.ROLE_IN_USE,
+                    "该角色下还有 " + users + " 个用户，请先调整这些用户的角色");
+        }
+        roleRepository.deleteById(roleId);
+        log.info("删除角色：id={}, code={}, operatorId={}", roleId, role.code(), operatorId);
+    }
 }

@@ -5,8 +5,10 @@ import com.daytrace.application.dto.RoleVO;
 import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.service.RoleManagementService;
 import com.daytrace.interfaces.annotation.AuditLog;
+import com.daytrace.interfaces.dto.CreateRoleRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.ReplacePermissionsRequest;
+import com.daytrace.interfaces.dto.UpdateRoleRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,8 +16,10 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -67,5 +71,37 @@ public class AdminRoleController {
                                         @PathVariable Long id,
                                         @Valid @RequestBody ReplacePermissionsRequest request) {
         return R.ok(roleManagementService.replacePermissions(operator.id(), id, request.permissionIds()));
+    }
+
+    @Operation(summary = "新建角色",
+            description = "新建的自定义角色不带任何权限，需要再调重设权限接口授权。"
+                    + "编码自动转大写且创建后不可修改——它是权限判断的依据。")
+    @PostMapping("/roles")
+    @PreAuthorize("hasPermission(null, 'role:manage')")
+    @AuditLog(module = "角色权限", action = "新建角色")
+    public R<RoleVO> create(@AuthenticationPrincipal LoginUser operator,
+                            @Valid @RequestBody CreateRoleRequest request) {
+        return R.ok(roleManagementService.create(operator.id(), request.code(), request.name()));
+    }
+
+    @Operation(summary = "修改角色名称",
+            description = "只改展示名，编码与内置标记保持不变。内置角色也允许改名。")
+    @PutMapping("/roles/{id}")
+    @PreAuthorize("hasPermission(null, 'role:manage')")
+    @AuditLog(module = "角色权限", action = "修改角色名称")
+    public R<RoleVO> rename(@AuthenticationPrincipal LoginUser operator,
+                            @PathVariable Long id,
+                            @Valid @RequestBody UpdateRoleRequest request) {
+        return R.ok(roleManagementService.rename(operator.id(), id, request.name()));
+    }
+
+    @Operation(summary = "删除角色",
+            description = "只能删自定义角色，且要求该角色下没有用户。ADMIN 与内置角色一律拒绝。")
+    @DeleteMapping("/roles/{id}")
+    @PreAuthorize("hasPermission(null, 'role:manage')")
+    @AuditLog(module = "角色权限", action = "删除角色")
+    public R<Void> delete(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
+        roleManagementService.delete(operator.id(), id);
+        return R.ok();
     }
 }

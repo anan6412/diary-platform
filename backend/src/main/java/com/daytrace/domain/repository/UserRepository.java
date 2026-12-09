@@ -34,6 +34,18 @@ public interface UserRepository {
     User save(User user);
 
     /**
+     * 逻辑删除账号。
+     *
+     * <p>不做物理删除：日记、审核流水、举报、通知都引用 {@code user_id}，
+     * 物理删会让这些历史记录变成孤儿，"这篇日记是谁写的"永远答不上来。
+     *
+     * <p>代价是用户名与邮箱仍占着唯一索引 —— 所以 {@link #existsByUsername}
+     * 与 {@link #existsByEmail} 必须查"含已删除"的全集，否则"删掉 alice 再建 alice"
+     * 会穿过应用层校验、最后撞索引变成 500。
+     */
+    void deleteById(Long id);
+
+    /**
      * 记录最近登录时间。
      *
      * <p>没有做成 {@code save} 的一部分：登录时间的更新只在登录成功时发生一次，

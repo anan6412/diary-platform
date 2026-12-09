@@ -24,6 +24,9 @@ public class User {
     /** 邮箱：够用的宽松校验，真正的有效性靠验证邮件，不在这里做 RFC 5322 全量匹配。 */
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
+    /** 与 {@code sys_user.nickname} 列宽一致。 */
+    private static final int MAX_NICKNAME_LENGTH = 50;
+
     private final Long id;
     private final String username;
     private final String email;
@@ -144,6 +147,30 @@ public class User {
         }
         return new User(id, username, email, newPasswordHash, nickname, status,
                 failedLoginCount, lockedUntil, tokenVersion + 1);
+    }
+
+    /**
+     * 修改个人资料（昵称、邮箱）。
+     *
+     * <p>用户名不在这里改：它是登录凭据，也是审计日志里的人类可读标识。
+     * 允许改的话，"历史日志里的 alice"和"现在的 alice"就对不上了，
+     * 事后追查时得先去翻改名记录才知道是同一个人。
+     *
+     * <p>邮箱可以清空（传 null 或空白）：注册时随手填了一个、之后不想留联系方式的诉求是正当的。
+     * 但既然要填，就必须格式正确。
+     *
+     * <p>不递增令牌版本：昵称和邮箱不进令牌，改了不影响任何人已签发的凭据。
+     */
+    public User updateProfile(String nickname, String email) {
+        if (email != null && !email.isBlank() && !EMAIL_PATTERN.matcher(email).matches()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "邮箱格式不正确");
+        }
+        String displayName = (nickname == null || nickname.isBlank()) ? username : nickname.trim();
+        if (displayName.length() > MAX_NICKNAME_LENGTH) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "昵称不能超过 " + MAX_NICKNAME_LENGTH + " 个字符");
+        }
+        return new User(id, username, blankToNull(email), passwordHash, displayName,
+                status, failedLoginCount, lockedUntil, tokenVersion);
     }
 
     /**

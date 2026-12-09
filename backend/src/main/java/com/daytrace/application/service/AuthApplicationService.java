@@ -233,6 +233,30 @@ public class AuthApplicationService {
     }
 
     /**
+     * 自助修改资料（昵称、邮箱）。
+     *
+     * <p>与"管理员改用户资料"共用同一段领域逻辑（{@link User#updateProfile}），
+     * 区别只在这里的身份是本人，不需要额外鉴权 —— 能改的只有自己那一行。
+     *
+     * <p>邮箱查重要排除"本来就是这个邮箱"，否则"只改昵称"会被自己拦住。
+     * 改完返回最新的 {@link MeVO}，前端可以直接替换本地用户信息，不必再调一次 {@code /me}。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public MeVO updateProfile(LoginUser loginUser, String nickname, String email) {
+        User user = userRepository.findById(loginUser.id())
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED, "账号不存在"));
+        boolean emailChanged = email != null && !email.isBlank()
+                && !email.equalsIgnoreCase(user.getEmail() == null ? "" : user.getEmail());
+        if (emailChanged && userRepository.existsByEmail(email)) {
+            throw new BusinessException(ErrorCode.EMAIL_EXISTS);
+        }
+
+        userRepository.save(user.updateProfile(nickname, email));
+        log.info("用户自助修改资料：id={}, username={}", user.getId(), user.getUsername());
+        return currentUser(user.getId());
+    }
+
+    /**
      * 当前登录用户（回源数据库取最新昵称与权限）。
      *
      * <p>不直接用令牌里的声明：用户可能刚被改了昵称或被收回权限，令牌里的快照已经过时。

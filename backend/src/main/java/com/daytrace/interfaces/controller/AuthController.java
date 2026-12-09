@@ -17,6 +17,7 @@ import com.daytrace.interfaces.dto.LoginRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.RefreshTokenRequest;
 import com.daytrace.interfaces.dto.RegisterRequest;
+import com.daytrace.interfaces.dto.UpdateUserRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -133,5 +134,19 @@ public class AuthController {
                                   @Valid @RequestBody ChangePasswordRequest request) {
         authApplicationService.changePassword(loginUser, request.oldPassword(), request.newPassword());
         return R.ok();
+    }
+
+    @Operation(summary = "修改个人资料",
+            description = "只能改自己的昵称与邮箱。用户名是登录凭据不可改；密码走 /password 接口。"
+                    + "返回最新的用户信息，前端可直接覆盖本地状态。",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    @PutMapping("/profile")
+    @AuditLog(module = "认证", action = "修改个人资料")
+    public R<MeVO> updateProfile(@AuthenticationPrincipal LoginUser loginUser,
+                                 @Valid @RequestBody UpdateUserRequest request) {
+        if (loginUser == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        return R.ok(authApplicationService.updateProfile(loginUser, request.nickname(), request.email()));
     }
 }

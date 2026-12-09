@@ -33,4 +33,29 @@ public interface RoleRepository {
 
     /** 覆盖式重设角色权限：先清空再写入。 */
     void replacePermissions(Long roleId, List<Long> permissionIds);
+
+    /** 角色编码是否已被占用。 */
+    boolean existsByCode(String code);
+
+    /**
+     * 保存角色：id 为空时插入，否则只更新展示名。
+     *
+     * <p>更新分支刻意不写 {@code code} 与 {@code built_in}：code 是权限判断的依据，
+     * 内置标记是"能不能删"的依据，两者都不该被一次改名顺手改掉。
+     *
+     * @return 带主键的角色
+     */
+    Role save(Role role);
+
+    /**
+     * 物理删除角色行。
+     *
+     * <p>{@code sys_role} 没有 {@code deleted} 列，这一行是真的会消失。
+     * 因此调用方必须先在应用层确认"非内置 + 无用户占用"，否则删掉之后
+     * 那些 {@code sys_user_role} 行会变成指向空角色的孤儿，用户登录时拿不到任何权限。
+     */
+    void deleteById(Long id);
+
+    /** 该角色下的用户数，删除前的占用检查。 */
+    long countUsersByRoleId(Long roleId);
 }

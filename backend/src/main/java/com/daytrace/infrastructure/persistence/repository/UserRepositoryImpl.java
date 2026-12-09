@@ -111,8 +111,16 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public void updateLastLoginAt(Long userId, LocalDateTime at) {
-        userMapper.update(null, Wrappers.<SysUserPO>lambdaUpdate()
+    public void deleteById(Long id) {
+        if (id != null) {
+            // @TableLogic：实际执行 UPDATE deleted = 1，账号记录仍在库里，
+            // 日记与审计日志里的 user_id 依然能追溯到一个具体的人
+            userMapper.deleteById(id);
+        }
+    }
+
+    @Override
+    public void updateLastLoginAt(Long userId, LocalDateTime at) {        userMapper.update(null, Wrappers.<SysUserPO>lambdaUpdate()
                 .eq(SysUserPO::getId, userId)
                 .set(SysUserPO::getLastLoginAt, at));
     }

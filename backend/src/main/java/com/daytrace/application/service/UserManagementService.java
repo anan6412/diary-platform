@@ -11,6 +11,7 @@ import com.daytrace.domain.model.Role;
 import com.daytrace.domain.model.User;
 import com.daytrace.domain.repository.RoleRepository;
 import com.daytrace.domain.repository.UserRepository;
+import com.daytrace.domain.service.PasswordHasher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -38,6 +39,7 @@ public class UserManagementService {
     private final RoleRepository roleRepository;
     private final UserQueryPort userQueryPort;
     private final SessionInvalidator sessionInvalidator;
+    private final PasswordHasher passwordHasher;
 
     @Transactional(readOnly = true)
     public PageResult<UserListItem> list(UserListQuery query) {
@@ -141,6 +143,105 @@ public class UserManagementService {
         sessionInvalidator.invalidateAll(targetId);
         log.info("角色分配：targetId={}, roles={}, operatorId={}", targetId, requested, operatorId);
         return detail(targetId);
+    }
+
+    /**
+     * 管理员新建用户。
+     *
+     * <p>先查重再插入，但这只是"友好提示"，不是并发保障：两个请求同时通过查重后，
+     * 唯一索引才是最终裁决者，{@code UserRepositoryImpl.insert} 会把
+     * {@code DuplicateKeyException} 翻译成业务异常，前端拿到的是 409 而不是 500。
+     *
+     * <p>未指定角色时默认分配 USER —— "创建一个没有任何角色的账号"没有意义，
+     * 他登录后什么都做不了，还会让角色分配的演示看上去像漏了数据。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public UserListItem create(Long operatorId, String username, String email, String rawPassword,
+                               String nickname, List<Long> roleIds) {
+        if (userRepository.existsByUsername(username)) {
+            throw new BusinessException(ErrorCode.USERNAME_EXISTS);
+        }
+        if (email != null && !email.isBlank() && userRepository.existsByEmail(email)) {
+            throw new BusinessException(ErrorCode.EMAIL_EXISTS);
+        }
+
+        User created = userRepository.save(
+                User.register(username, email, passwordHasher.encode(rawPassword), nickname));
+        List<Long> resolved = resolveRoleIds(roleIds);
+        userRepository.assignRoles(created.getId(), resolved);
+
+        log.info("新建用户：id={}, username={}, roles={}, operatorId={}",
+                created.getId(), created.getUsername(), resolved, operatorId);
+        return detail(created.getId());
+    }
+
+    /**
+     * 修改用户资料（昵称、邮箱）。后台管理员与用户自助走同一段逻辑，
+     * 区别只在进入时的权限判断：管理员改别人用 {@code user:manage}，改自己用登录态即可。
+     *
+     * <p>邮箱查重要排除"本来就是这个邮箱"的情况，否则"只改昵称、不动邮箱"会被自己拦住。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public UserListItem update(Long operatorId, Long targetId, String nickname, String email) {
+        User target = requireUser(targetId);
+        boolean emailChanged = email != null && !email.isBlank()
+                && !email.equalsIgnoreCase(target.getEmail() == null ? "" : target.getEmail());
+        if (emailChanged && userRepository.existsByEmail(email)) {
+            throw new BusinessException(ErrorCode.EMAIL_EXISTS);
+        }
+
+        userRepository.save(target.updateProfile(nickname, email));
+        log.info("修改用户资料：targetId={}, operatorId={}", targetId, operatorId);
+        return detail(targetId);
+    }
+
+    /**
+     * 删除账号（逻辑删除）。
+     *
+     * <p>三道护栏：不能删自己（会把当前会话的主人删掉）、不能删最后一个管理员、
+     * 删除时同步清掉角色关联，不留指向已删用户的孤儿行。
+     *
+     * <p>一个必须知道的后果：账号是逻辑删除，用户名与邮箱<b>仍然占着唯一索引</b>，
+     * 所以删掉的用户名不能再被注册。这是刻意的 —— 否则"alice 发了违规内容、注销、
+     * 再用同一个名字重新出现"就成了一个洗白通道。真要让名字复用，只能物理删除或改名。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long operatorId, Long targetId) {
+        if (Objects.equals(operatorId, targetId)) {
+            throw new BusinessException(ErrorCode.CANNOT_OPERATE_SELF, "不能删除自己的账号");
+        }
+        User target = requireUser(targetId);
+        ensureNotLastAdmin(target);
+
+        userRepository.assignRoles(targetId, List.of());
+        userRepository.deleteById(targetId);
+        sessionInvalidator.invalidateAll(targetId);
+        log.info("删除用户：targetId={}, username={}, operatorId={}",
+                targetId, target.getUsername(), operatorId);
+    }
+
+    /**
+     * 解析要分配的角色 ID：没传就默认 USER，传了就必须都存在。
+     *
+     * <p>不允许"一个角色都不给"：没有角色的账号登录后拿到的权限集是空的，
+     * 每个接口都 403，看起来像系统坏了，排查成本远高于在这里直接拒绝。
+     */
+    private List<Long> resolveRoleIds(List<Long> roleIds) {
+        List<Role> allRoles = roleRepository.findAll();
+        if (roleIds == null || roleIds.isEmpty()) {
+            return allRoles.stream()
+                    .filter(role -> Role.USER.equals(role.code()))
+                    .map(Role::id)
+                    .toList();
+        }
+        List<Long> requested = roleIds.stream().filter(Objects::nonNull).distinct().toList();
+        List<Long> knownIds = allRoles.stream().map(Role::id).toList();
+        for (Long roleId : requested) {
+            if (!knownIds.contains(roleId)) {
+                throw new BusinessException(ErrorCode.ROLE_NOT_FOUND, "角色不存在：" + roleId);
+            }
+        }
+        return requested;
     }
 
     private User requireUser(Long userId) {

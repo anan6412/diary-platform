@@ -55,7 +55,7 @@
 | 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果） |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
 | 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库增删改、平台数据看板（`stats:view`） |
-| 管理员 `ADMIN` | 用户管理（禁用/解锁/分配角色）、角色权限管理（改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
+| 管理员 `ADMIN` | 用户管理（增删改查、禁用/解锁、分配角色）、角色管理（增删改查、授权，改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
 
 **已落地但清单里不显眼的四条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追；所有写操作都有审计记录，**被拒的越权尝试也记**，密码与令牌在入库前已完成脱敏；公告的「置顶 ⇒ 前台可见」由领域对象自己维护——下线时自动收回置顶位，已下线公告不允许置顶。
 
@@ -77,6 +77,7 @@
 | GET | `/api/auth/me/permissions` | 当前用户的角色与权限码（供路由守卫刷新） | 是 |
 | GET | `/api/auth/username-available` | 用户名是否可用 | 否 |
 | GET | `/api/auth/email-available` | 邮箱是否可用 | 否 |
+| PUT | `/api/auth/profile` | 自助改昵称与邮箱，返回最新用户信息；不影响已签发令牌 | 是 |
 | PUT | `/api/auth/password` | 自助修改密码，需原密码；改完当前令牌立即失效 | 是 |
 
 后台管理（细粒度权限，注解写在方法上）：
@@ -85,10 +86,16 @@
 |---|---|---|---|
 | GET | `/api/admin/users` | 用户分页，支持关键词/状态/角色过滤 | `user:list` |
 | GET | `/api/admin/users/{id}` | 用户详情 | `user:list` |
+| POST | `/api/admin/users` | 新建用户；未指定角色时默认 USER | `user:manage` |
+| PUT | `/api/admin/users/{id}` | 改昵称与邮箱（用户名不可改） | `user:manage` |
+| DELETE | `/api/admin/users/{id}` | 逻辑删除；不能删自己或最后一个管理员 | `user:manage` |
 | PATCH | `/api/admin/users/{id}/status` | 启用/禁用（禁用后令牌立即失效） | `user:manage` |
 | POST | `/api/admin/users/{id}/unlock` | 手动解锁并清零失败计数 | `user:manage` |
 | PUT | `/api/admin/users/{id}/roles` | 覆盖式分配角色 | `user:manage` |
 | GET | `/api/admin/roles` | 角色列表，含已授权限 ID | `role:manage` 或 `user:list` |
+| POST | `/api/admin/roles` | 新建角色；编码自动转大写，新角色不带权限 | `role:manage` |
+| PUT | `/api/admin/roles/{id}` | 改角色名称（编码与内置标记不变） | `role:manage` |
+| DELETE | `/api/admin/roles/{id}` | 删自定义角色；内置/ADMIN/仍被占用一律拒绝 | `role:manage` |
 | GET | `/api/admin/permissions` | 全部权限点 | `permission:list` 或 `role:manage` |
 | PUT | `/api/admin/roles/{id}/permissions` | 重设角色权限（ADMIN 锁定） | `role:manage` |
 
@@ -298,7 +305,7 @@ docker compose up -d --build
 
 | 角色 | 用户名 | 密码 | 说明 |
 |---|---|---|---|
-| 超级管理员 ADMIN | `admin` | `Admin@123` | 用户管理、角色权限管理、系统配置 |
+| 超级管理员 ADMIN | `admin` | `Admin@123` | 用户管理、角色权限管理、操作审计 |
 | 内容审核员 REVIEWER | `reviewer` | `Review@123` | 审核公开申请、处理举报、下架内容 |
 | 运营 OPERATOR | `operator` | `Operator@123` | 标签库、公告、平台数据看板 |
 | 普通用户 USER | `alice` | `User@123` | 写日记、申请公开、举报他人内容 |

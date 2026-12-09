@@ -70,7 +70,13 @@ public enum ErrorCode {
      * 通知不存在或不属于本人 —— 两种情况共用一条文案。
      * 区分开会让人可以拿别人的通知 ID 试探"这条存在吗"。
      */
-    NOTIFICATION_NOT_FOUND(404, 40410, "通知不存在");
+    NOTIFICATION_NOT_FOUND(404, 40410, "通知不存在"),
+
+    /* ---------- 角色增删改（后台） ---------- */
+    ROLE_CODE_EXISTS(409, 40911, "角色编码已被占用"),
+    ROLE_IN_USE(409, 40912, "该角色下仍有用户，请先调整这些用户的角色"),
+    BUILT_IN_ROLE_IMMUTABLE(409, 40913, "内置角色不可删除"),
+    ROLE_ADMIN_PROTECTED(409, 40914, "超级管理员角色不可删除");
 
     private final int httpStatus;
     private final int code;

@@ -10,6 +10,7 @@ import com.daytrace.domain.model.User;
 import com.daytrace.domain.model.UserStatus;
 import com.daytrace.domain.repository.RoleRepository;
 import com.daytrace.domain.repository.UserRepository;
+import com.daytrace.domain.service.PasswordHasher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,11 +56,15 @@ class UserManagementServiceTest {
     @Mock
     private SessionInvalidator sessionInvalidator;
 
+    @Mock
+    private PasswordHasher passwordHasher;
+
     private UserManagementService service;
 
     @BeforeEach
     void setUp() {
-        service = new UserManagementService(userRepository, roleRepository, userQueryPort, sessionInvalidator);
+        service = new UserManagementService(userRepository, roleRepository, userQueryPort,
+                sessionInvalidator, passwordHasher);
     }
 
     private static User user(Long id, UserStatus status, int tokenVersion) {
@@ -226,5 +231,135 @@ class UserManagementServiceTest {
         BusinessException e = assertThrows(BusinessException.class, () -> service.detail(99L));
 
         assertEquals(ErrorCode.USER_NOT_FOUND, e.getErrorCode());
+    }
+
+    /* ---------------- 新建用户 ---------------- */
+
+    @Test
+    @DisplayName("新建用户：密码以哈希入库，未指定角色时默认 USER")
+    void create_hashesPasswordAndDefaultsToUserRole() {
+        when(userRepository.existsByUsername("david")).thenReturn(false);
+        when(userRepository.existsByEmail("david@example.com")).thenReturn(false);
+        when(passwordHasher.encode("Init@1234")).thenReturn("HASHED");
+        when(userRepository.save(any())).thenAnswer(invocation -> {
+            User pending = invocation.getArgument(0);
+            return User.restore(99L, pending.getUsername(), pending.getEmail(), pending.getPasswordHash(),
+                    pending.getNickname(), pending.getStatus(), 0, null, 0);
+        });
+        when(roleRepository.findAll()).thenReturn(List.of(new Role(1L, "USER", "普通用户", true)));
+        when(userQueryPort.findDetail(99L)).thenReturn(Optional.of(item(99L, "ACTIVE")));
+
+        service.create(1L, "david", "david@example.com", "Init@1234", "大卫", null);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        assertEquals("HASHED", captor.getValue().getPasswordHash());
+        assertEquals("大卫", captor.getValue().getNickname());
+        // 默认角色不是"没有角色"：空角色账号登录后每个接口都 403，看起来像系统坏了
+        verify(userRepository).assignRoles(99L, List.of(1L));
+    }
+
+    @Test
+    @DisplayName("新建用户：用户名重复直接拒绝，且不落库")
+    void create_rejectsDuplicateUsername() {
+        when(userRepository.existsByUsername("bob")).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.create(1L, "bob", null, "Init@1234", null, null));
+
+        assertEquals(ErrorCode.USERNAME_EXISTS, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("新建用户：邮箱重复直接拒绝")
+    void create_rejectsDuplicateEmail() {
+        when(userRepository.existsByUsername("david")).thenReturn(false);
+        when(userRepository.existsByEmail("bob@example.com")).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.create(1L, "david", "bob@example.com", "Init@1234", null, null));
+
+        assertEquals(ErrorCode.EMAIL_EXISTS, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("新建用户：指定的角色不存在应被拒绝")
+    void create_rejectsUnknownRole() {
+        when(userRepository.existsByUsername("david")).thenReturn(false);
+        when(passwordHasher.encode("Init@1234")).thenReturn("HASHED");
+        when(userRepository.save(any())).thenReturn(user(99L, UserStatus.ACTIVE, 0));
+        when(roleRepository.findAll()).thenReturn(List.of(new Role(1L, "USER", "普通用户", true)));
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.create(1L, "david", null, "Init@1234", null, List.of(77L)));
+
+        assertEquals(ErrorCode.ROLE_NOT_FOUND, e.getErrorCode());
+        verify(userRepository, never()).assignRoles(any(), anyList());
+    }
+
+    /* ---------------- 修改资料 ---------------- */
+
+    @Test
+    @DisplayName("修改资料：邮箱被别人占用时拒绝")
+    void update_rejectsEmailTakenByOthers() {
+        when(userRepository.findById(5L)).thenReturn(Optional.of(user(5L, UserStatus.ACTIVE, 0)));
+        when(userRepository.existsByEmail("taken@example.com")).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.update(1L, 5L, "新昵称", "taken@example.com"));
+
+        assertEquals(ErrorCode.EMAIL_EXISTS, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("修改资料：邮箱没变时不查重，不会被自己拦住")
+    void update_sameEmailSkipsDuplicateCheck() {
+        when(userRepository.findById(5L)).thenReturn(Optional.of(user(5L, UserStatus.ACTIVE, 0)));
+        when(userQueryPort.findDetail(5L)).thenReturn(Optional.of(item(5L, "ACTIVE")));
+
+        service.update(1L, 5L, "新昵称", "bob@example.com");
+
+        verify(userRepository, never()).existsByEmail("bob@example.com");
+        verify(userRepository).save(any());
+    }
+
+    /* ---------------- 删除用户 ---------------- */
+
+    @Test
+    @DisplayName("删除用户：不能删自己")
+    void delete_rejectsSelf() {
+        BusinessException e = assertThrows(BusinessException.class, () -> service.delete(5L, 5L));
+
+        assertEquals(ErrorCode.CANNOT_OPERATE_SELF, e.getErrorCode());
+        verify(userRepository, never()).deleteById(any());
+    }
+
+    @Test
+    @DisplayName("删除用户：先清角色关联再逻辑删除，并让令牌立即失效")
+    void delete_clearsRolesAndInvalidatesSessions() {
+        when(userRepository.findById(5L)).thenReturn(Optional.of(user(5L, UserStatus.ACTIVE, 0)));
+        when(userRepository.findRoleCodesByUserId(5L)).thenReturn(List.of("USER"));
+
+        service.delete(1L, 5L);
+
+        verify(userRepository).assignRoles(5L, List.of());
+        verify(userRepository).deleteById(5L);
+        verify(sessionInvalidator).invalidateAll(5L);
+    }
+
+    @Test
+    @DisplayName("删除用户：最后一个可用管理员受保护")
+    void delete_protectsLastAdmin() {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user(1L, UserStatus.ACTIVE, 0)));
+        when(userRepository.findRoleCodesByUserId(1L)).thenReturn(List.of("ADMIN"));
+        when(userQueryPort.countUsableAdminsExcluding(1L)).thenReturn(0L);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.delete(9L, 1L));
+
+        assertEquals(ErrorCode.LAST_ADMIN_PROTECTED, e.getErrorCode());
+        verify(userRepository, never()).deleteById(any());
     }
 }

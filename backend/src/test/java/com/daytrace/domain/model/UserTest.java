@@ -1,6 +1,7 @@
 package com.daytrace.domain.model;
 
 import com.daytrace.domain.exception.BusinessException;
+import com.daytrace.domain.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -132,5 +133,49 @@ class UserTest {
         User bumped = user.bumpTokenVersion();
         assertEquals(1, bumped.getTokenVersion());
         assertNotEquals(user.getTokenVersion(), bumped.getTokenVersion());
+    }
+
+    /* ---------------- 个人资料 ---------------- */
+
+    @Test
+    @DisplayName("改资料：昵称与邮箱都更新，用户名与令牌版本不变")
+    void updateProfile_changesNicknameAndEmailOnly() {
+        User user = newUser();
+
+        User updated = user.updateProfile("  新昵称  ", "new@example.com");
+
+        assertEquals("新昵称", updated.getNickname());
+        assertEquals("new@example.com", updated.getEmail());
+        // 用户名是登录凭据，也是审计日志里的人类可读标识，改资料不该碰它
+        assertEquals(user.getUsername(), updated.getUsername());
+        // 昵称与邮箱不进令牌，改了不该把所有人的会话都踢掉
+        assertEquals(user.getTokenVersion(), updated.getTokenVersion());
+    }
+
+    @Test
+    @DisplayName("改资料：昵称留空回落到用户名")
+    void updateProfile_blankNicknameFallsBackToUsername() {
+        User updated = newUser().updateProfile("   ", null);
+
+        assertEquals("alice", updated.getNickname());
+        assertNull(updated.getEmail());
+    }
+
+    @Test
+    @DisplayName("改资料：邮箱格式错误被拒绝")
+    void updateProfile_rejectsBadEmail() {
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> newUser().updateProfile("鲍勃", "not-an-email"));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, e.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("改资料：昵称超过 50 字被拒绝")
+    void updateProfile_rejectsLongNickname() {
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> newUser().updateProfile("名".repeat(51), null));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, e.getErrorCode());
     }
 }

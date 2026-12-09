@@ -8,7 +8,9 @@ import com.daytrace.application.service.UserManagementService;
 import com.daytrace.interfaces.annotation.AuditLog;
 import com.daytrace.interfaces.dto.AssignRolesRequest;
 import com.daytrace.interfaces.dto.ChangeStatusRequest;
+import com.daytrace.interfaces.dto.CreateUserRequest;
 import com.daytrace.interfaces.dto.R;
+import com.daytrace.interfaces.dto.UpdateUserRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +18,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -69,6 +72,40 @@ public class AdminUserController {
     @PreAuthorize("hasPermission(null, 'user:list')")
     public R<UserListItem> detail(@PathVariable Long id) {
         return R.ok(userManagementService.detail(id));
+    }
+
+    @Operation(summary = "新建用户",
+            description = "用户名与邮箱唯一；未指定角色时默认分配 USER。密码由管理员设定，"
+                    + "系统只存 BCrypt 哈希，事后无人能查回明文。")
+    @PostMapping
+    @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "新建用户")
+    public R<UserListItem> create(@AuthenticationPrincipal LoginUser operator,
+                                  @Valid @RequestBody CreateUserRequest request) {
+        return R.ok(userManagementService.create(operator.id(), request.username(), request.email(),
+                request.password(), request.nickname(), request.roleIds()));
+    }
+
+    @Operation(summary = "修改用户资料",
+            description = "只能改昵称与邮箱。用户名是登录凭据与审计日志里的标识，密码走独立接口。")
+    @PutMapping("/{id}")
+    @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "修改用户资料")
+    public R<UserListItem> update(@AuthenticationPrincipal LoginUser operator,
+                                  @PathVariable Long id,
+                                  @Valid @RequestBody UpdateUserRequest request) {
+        return R.ok(userManagementService.update(operator.id(), id, request.nickname(), request.email()));
+    }
+
+    @Operation(summary = "删除用户",
+            description = "逻辑删除，账号记录保留以维持日记与审计日志的可追溯性。"
+                    + "不能删自己，也不能删最后一个可用管理员。")
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasPermission(null, 'user:manage')")
+    @AuditLog(module = "用户管理", action = "删除用户")
+    public R<Void> delete(@AuthenticationPrincipal LoginUser operator, @PathVariable Long id) {
+        userManagementService.delete(operator.id(), id);
+        return R.ok();
     }
 
     @Operation(summary = "启用 / 禁用账号",

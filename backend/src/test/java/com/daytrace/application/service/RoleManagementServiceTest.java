@@ -145,4 +145,108 @@ class RoleManagementServiceTest {
         assertEquals(2, roles.get(0).permissionIds().size());
         assertEquals(3, roles.get(1).permissionIds().size());
     }
+
+    /* ---------------- 新建 ---------------- */
+
+    @Test
+    @DisplayName("新建角色：编码统一转大写，新角色不带任何权限")
+    void create_normalizesCodeAndStartsEmpty() {
+        when(roleRepository.existsByCode("CONTENT_EDITOR")).thenReturn(false);
+        when(roleRepository.save(Mockito.any())).thenAnswer(invocation -> {
+            Role pending = invocation.getArgument(0);
+            return new Role(9L, pending.code(), pending.name(), pending.builtIn());
+        });
+
+        RoleVO created = service.create(1L, "content_editor", "内容编辑");
+
+        assertEquals("CONTENT_EDITOR", created.code());
+        assertEquals("内容编辑", created.name());
+        // 新角色必须从空权限开始：自动继承等于给了一条绕过权限矩阵悄悄提权的通道
+        assertEquals(List.of(), created.permissionIds());
+    }
+
+    @Test
+    @DisplayName("新建角色：编码重复返回 40911")
+    void create_rejectsDuplicateCode() {
+        when(roleRepository.existsByCode("REVIEWER")).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.create(1L, "reviewer", "副审核"));
+
+        assertEquals(ErrorCode.ROLE_CODE_EXISTS, e.getErrorCode());
+        verify(roleRepository, never()).save(Mockito.any());
+    }
+
+    /* ---------------- 改名 ---------------- */
+
+    @Test
+    @DisplayName("改名：内置角色也允许，编码与已授权限原样保留")
+    void rename_keepsCodeAndPermissions() {
+        when(roleRepository.findById(2L)).thenReturn(Optional.of(new Role(2L, "REVIEWER", "内容审核员", true)));
+        when(roleRepository.findPermissionIdsByRoleId(2L)).thenReturn(List.of(10L, 11L));
+
+        RoleVO renamed = service.rename(1L, 2L, "审核员");
+
+        assertEquals("REVIEWER", renamed.code());
+        assertEquals("审核员", renamed.name());
+        assertEquals(List.of(10L, 11L), renamed.permissionIds());
+    }
+
+    @Test
+    @DisplayName("改名：角色不存在返回 40401")
+    void rename_missingRole() {
+        when(roleRepository.findById(99L)).thenReturn(Optional.empty());
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.rename(1L, 99L, "x"));
+
+        assertEquals(ErrorCode.ROLE_NOT_FOUND, e.getErrorCode());
+    }
+
+    /* ---------------- 删除 ---------------- */
+
+    @Test
+    @DisplayName("删除：ADMIN 角色受保护")
+    void delete_protectsAdminRole() {
+        when(roleRepository.findById(4L)).thenReturn(Optional.of(new Role(4L, "ADMIN", "超级管理员", true)));
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.delete(1L, 4L));
+
+        assertEquals(ErrorCode.ROLE_ADMIN_PROTECTED, e.getErrorCode());
+        verify(roleRepository, never()).deleteById(Mockito.any());
+    }
+
+    @Test
+    @DisplayName("删除：其它内置角色也不允许删")
+    void delete_protectsBuiltInRole() {
+        when(roleRepository.findById(1L)).thenReturn(Optional.of(new Role(1L, "USER", "普通用户", true)));
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.delete(1L, 1L));
+
+        assertEquals(ErrorCode.BUILT_IN_ROLE_IMMUTABLE, e.getErrorCode());
+        verify(roleRepository, never()).deleteById(Mockito.any());
+    }
+
+    @Test
+    @DisplayName("删除：角色下还有用户时拒绝，并说明有几个")
+    void delete_rejectsRoleInUse() {
+        when(roleRepository.findById(9L)).thenReturn(Optional.of(new Role(9L, "CONTENT_EDITOR", "内容编辑", false)));
+        when(roleRepository.countUsersByRoleId(9L)).thenReturn(3L);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.delete(1L, 9L));
+
+        assertEquals(ErrorCode.ROLE_IN_USE, e.getErrorCode());
+        assertEquals(true, e.getMessage().contains("3"));
+        verify(roleRepository, never()).deleteById(Mockito.any());
+    }
+
+    @Test
+    @DisplayName("删除：自定义角色且无人使用才真的删")
+    void delete_customRoleWithoutUsers() {
+        when(roleRepository.findById(9L)).thenReturn(Optional.of(new Role(9L, "CONTENT_EDITOR", "内容编辑", false)));
+        when(roleRepository.countUsersByRoleId(9L)).thenReturn(0L);
+
+        service.delete(1L, 9L);
+
+        verify(roleRepository).deleteById(9L);
+    }
 }
