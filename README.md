@@ -14,8 +14,10 @@
 
 | 姓名 | 学号 | 负责模块 | 主要文件/目录 | 贡献比例 |
 |---|---|---|---|---|
-| 待填 | 待填 | 认证与 RBAC、日记与状态机、AI 与 WebSocket、架构与文档 | `domain/`、`application/`、`interfaces/controller/{Auth,User,Role,Diary,Review,Ai}*`、`infrastructure/{security,ai,websocket}` | 70% |
-| 待填 | 待填 | 公告模块、标签模块、单元测试与接口测试 | `AnnouncementController`、`TagController`、`src/test/java/**` | 30% |
+| 待填 | 待填 | 认证与 RBAC、日记状态机、举报、标签、站内通知、运营统计、操作审计、后端架构与文档 | `domain/`、`application/`、`infrastructure/`、`interfaces/controller/`（公告除外）、`backend/src/main/resources/db/`、`docs/`、`README.md` | 70% |
+| 待填 | 待填 | 公告模块（后端全流程）、前端全部页面（日记 / 审核台 / 举报 / 公告 / 权限管理）、前后端接口联调 | `AnnouncementController`、`AdminAnnouncementController`、`*/Announcement*.java`、`frontend/src/` | 30% |
+
+> 上表姓名与学号需由本人补全后提交（任务书 5.3 第 2 项）。
 
 ## 技术栈
 
@@ -35,15 +37,238 @@
 
 ## 系统架构
 
-（待补充：系统架构图、后端分层图、鉴权时序图）
+### 系统架构图
+
+```mermaid
+flowchart LR
+    subgraph Client["浏览器（桌面 Web）"]
+        V["Vue 3 SPA<br/>Vite 5 + Pinia + Axios"]
+    end
+
+    subgraph Backend["Spring Boot 3.2 应用（8080）"]
+        direction TB
+        SEC["Spring Security 过滤器链<br/>JWT 验签 · 黑名单 · 版本号"]
+        API["interfaces 接口层<br/>Controller + DTO + 全局异常处理"]
+        APP["application 应用层<br/>用例编排 · 事务边界 · 端口定义"]
+        DOM["domain 领域层<br/>聚合根 · 状态机 · 领域服务"]
+        INFRA["infrastructure 基础设施层<br/>MyBatis-Plus · Redis · AOP 审计 · 事件监听"]
+        SEC --> API --> APP --> DOM
+        INFRA -.->|"实现端口"| APP
+        INFRA -.->|"实现仓储接口"| DOM
+    end
+
+    DB[("MySQL 8.0<br/>diary_platform · 14 张表")]
+    REDIS[("Redis<br/>令牌黑名单 / 令牌版本缓存")]
+    AI["DeepSeek API<br/>（AI 模块预留，当前未启用）"]
+
+    V -->|"HTTP / JSON<br/>Authorization: Bearer ..."| SEC
+    INFRA --> DB
+    INFRA --> REDIS
+    APP -.->|"AI 调用（预留）"| AI
+```
+
+### 后端分层图（DDD 四层 + 依赖倒置）
+
+```mermaid
+flowchart TB
+    subgraph I["interfaces 接口层"]
+        direction LR
+        C1["Controller<br/>只做参数接收与返回<br/>不含业务判断"]
+        D1["Request / DTO<br/>Bean Validation 注解"]
+        A1["@AuditLog 注解<br/>GlobalExceptionHandler"]
+    end
+
+    subgraph A["application 应用层"]
+        direction LR
+        S1["ApplicationService<br/>用例编排 · 事务边界"]
+        Q1["Query / Command<br/>读模型与入参对象"]
+        P1["Port 接口<br/>TokenIssuer · SessionInvalidator<br/>StatsQueryPort · OperationLogAppender"]
+    end
+
+    subgraph D["domain 领域层（不依赖任何框架）"]
+        direction LR
+        M1["聚合根<br/>Diary · User · Report<br/>Announcement · Notification · Tag"]
+        SM1["状态机<br/>DiaryStateMachine<br/>6 态 × 6 态转移表"]
+        R1["Repository 接口<br/>领域服务 PasswordHasher"]
+    end
+
+    subgraph F["infrastructure 基础设施层"]
+        direction LR
+        R2["RepositoryImpl / QueryAdapter<br/>MyBatis-Plus + PO"]
+        SEC1["Spring Security · JWT<br/>Redis 令牌仓库"]
+        AUD["AOP 审计切面<br/>事务后事件监听"]
+    end
+
+    I --> A
+    A --> D
+    F -.->|"实现仓储接口（依赖倒置）"| D
+    F -.->|"实现端口"| A
+```
+
+依赖方向是单向的：**接口层 → 应用层 → 领域层**，领域层不 import 任何框架类（`domain` 包里没有一行 Spring / MyBatis 代码），基础设施层反向实现领域与应用层定义的接口。这样换掉 MyBatis 或换掉 Redis，业务代码一行都不用改。
+
+### 一次请求的鉴权时序
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 浏览器
+    participant F as Security 过滤器链
+    participant C as Controller
+    participant S as ApplicationService
+    participant R as MySQL / Redis
+
+    U->>F: POST /api/auth/login {username, password}
+    F->>S: 白名单路径，直接放行
+    S->>R: 查用户、判断锁定与禁用
+    S->>S: BCrypt 恒定时间比对
+    S-->>U: accessToken(2h) + refreshToken(7d)
+
+    Note over U,F: 此后每个业务请求
+    U->>F: GET /api/diaries  Authorization: Bearer xxx
+    F->>F: 验签 + 校验过期时间
+    F->>R: 查 jti 是否已被拉黑
+    F->>R: 比对 tokenVersion（缓存未命中回源）
+    F->>C: 构造 LoginUser 放入 SecurityContext
+    C->>C: @PreAuthorize hasPermission(null, 'diary:read:own')
+    alt 权限不足
+        C-->>U: 403 / 40300，并留下一条 success=0 的审计记录
+    else 通过
+        C->>S: 调用用例
+        S->>S: 资源级归属校验（防水平越权）
+        S->>R: 读写数据（事务提交后发事件）
+        S-->>U: R{code, message, data}
+    end
+```
+
+两道防线是刻意重复的：`@PreAuthorize` 拦"有没有这个能力"，Service 内的归属校验拦"这条数据是不是你的"。只有前者时，把 URL 里的 ID 改成别人的就能越权。
 
 ## RBAC 设计
 
-（待补充：角色列表、角色×权限矩阵、校验实现位置）
+### 角色列表
+
+| 角色 | 编码 | 演示账号 | 定位 |
+|---|---|---|---|
+| 普通用户 | `USER` | `alice` / `bob` | 写日记、申请公开、举报、看公告与通知 |
+| 内容审核员 | `REVIEWER` | `reviewer` | 审核公开申请、处理举报、下架违规内容 |
+| 运营 | `OPERATOR` | `operator` | 标签库、公告、平台数据看板 |
+| 超级管理员 | `ADMIN` | `admin` | 用户与角色权限管理、操作审计、全量数据 |
+
+四个角色都是内置角色（`built_in = 1`）：可以改中文名与权限，但不能删除 —— 代码里到处引用 `REVIEWER` 这类编码，删掉角色后这些判断会永远为假。
+
+### 角色 × 权限矩阵
+
+权限码共 24 个，细分到**操作级**（如 `diary:takedown` 与 `diary:audit` 是两条独立权限，而不是笼统的"审核"）。
+
+| 权限码 | 说明 | USER | REVIEWER | OPERATOR | ADMIN |
+|---|---|:--:|:--:|:--:|:--:|
+| `diary:create` | 创建日记 | ✓ | ✓ | ✓ | ✓ |
+| `diary:read:own` | 查看自己的日记 | ✓ | ✓ | ✓ | ✓ |
+| `diary:update:own` | 修改自己的日记 | ✓ | ✓ | ✓ | ✓ |
+| `diary:delete:own` | 删除自己的日记 | ✓ | ✓ | ✓ | ✓ |
+| `diary:read:public` | 浏览公开日记流 | ✓ | ✓ | ✓ | ✓ |
+| `diary:submit` | 提交/撤回审核 | ✓ | ✓ | ✓ | ✓ |
+| `diary:audit` | 审核公开申请 | | ✓ | | ✓ |
+| `diary:takedown` | 强制下架 | | ✓ | | ✓ |
+| `diary:read:all` | 跨用户查看（含待审队列） | | ✓ | ✓ | ✓ |
+| `tag:manage` | 标签库增删改 | | | ✓ | ✓ |
+| `report:create` | 提交举报 | ✓ | ✓ | ✓ | ✓ |
+| `report:read:own` | 查看自己的举报 | ✓ | ✓ | ✓ | ✓ |
+| `report:read:all` | 审核端举报队列 | | ✓ | | ✓ |
+| `report:handle` | 判定举报成立/驳回 | | ✓ | | ✓ |
+| `announcement:read` | 阅读公告 | ✓ | ✓ | ✓ | ✓ |
+| `announcement:manage` | 公告全流程管理 | | | ✓ | ✓ |
+| `notification:read` | 站内通知 | ✓ | ✓ | ✓ | ✓ |
+| `stats:view` | 运营数据看板 | | | ✓ | ✓ |
+| `ai:summary` | AI 能力（预留） | ✓ | ✓ | ✓ | ✓ |
+| `user:list` | 用户列表 | | | | ✓ |
+| `user:manage` | 用户增删改、禁用、分配角色 | | | | ✓ |
+| `role:manage` | 角色增删改、授权 | | | | ✓ |
+| `permission:list` | 权限点清单 | | | | ✓ |
+| `audit:log:view` | 操作审计日志 | | | | ✓ |
+
+`ADMIN` 的权限集由种子脚本按"全部权限"写入，且**运行期不允许修改**（`RoleManagementService` 直接拒绝）—— 一旦误删 `role:manage`，就再也没人能改回来了，只能进库手写 SQL。
+
+### 校验在代码里的位置
+
+| 层次 | 位置 | 拦什么 |
+|---|---|---|
+| URL 层 | `SecurityConfig` | 白名单（登录/注册/公开流）与其余请求必须认证 |
+| 方法层 | `@PreAuthorize("hasPermission(null, 'diary:audit')")` | 有没有这个能力；失败由 `GlobalExceptionHandler` 转 403 JSON |
+| 资源层 | `@PreAuthorize("hasPermission(#id, 'diary', 'update:own')")` | 这条数据是不是你的，由自定义 `DaytracePermissionEvaluator` 判定 |
+| 服务层 | `DiaryApplicationService#assertOwnedBy(...)` | 第二道归属校验：绕过接口直接调用 Service 也拦得住 |
+| 数据层 | 读模型强制带 `author_id = ?` | 列表类查询不给越权留缝 |
+
+权限**不写死在代码里**：登录时从 `sys_user_role → sys_role_permission → sys_permission` 三表聚合出权限码写进令牌；管理员改完某角色的权限后，该角色下所有用户的 `tokenVersion + 1` 并清缓存，旧令牌立刻 401，重新登录即按新权限生效。
 
 ## 数据库设计
 
-（待补充：ER 图 + 14 张表用途说明）
+### ER 图
+
+```mermaid
+erDiagram
+    sys_user ||--o{ sys_user_role : "拥有"
+    sys_role ||--o{ sys_user_role : "被分配"
+    sys_role ||--o{ sys_role_permission : "授予"
+    sys_permission ||--o{ sys_role_permission : "被授予"
+
+    sys_user ||--o{ diary : "写作"
+    diary ||--o{ diary_tag : "打标"
+    tag ||--o{ diary_tag : "被引用"
+    diary ||--o{ diary_audit_record : "状态留痕"
+    sys_user ||--o{ diary_audit_record : "操作"
+
+    diary ||--o{ report : "被举报"
+    sys_user ||--o{ report : "提交"
+
+    sys_user ||--o{ announcement : "发布"
+    sys_user ||--o{ notification : "接收"
+    sys_user ||--o{ ai_call_log : "触发"
+    sys_user ||--o{ sys_operation_log : "操作"
+```
+
+### 14 张表
+
+**RBAC 5 张**
+
+| 表 | 用途 |
+|---|---|
+| `sys_user` | 账号本体：BCrypt 密码哈希、状态、失败计数与锁定截止时间、`token_version`、逻辑删除 |
+| `sys_role` | 角色：编码（权限判断依据）、展示名、`built_in` 内置标记 |
+| `sys_permission` | 权限点：`code`（如 `diary:takedown`）、模块、说明 |
+| `sys_user_role` | 用户 × 角色，多对多 |
+| `sys_role_permission` | 角色 × 权限，多对多 |
+
+**业务 6 张**
+
+| 表 | 用途 |
+|---|---|
+| `diary` | 日记：正文、天气/心情、`visibility`、6 态 `status`、字数、发布时间、逻辑删除 |
+| `diary_tag` | 日记 × 标签，多对多（任务书要求的实体间关联） |
+| `diary_audit_record` | 审核流水：每次状态流转的 from/to、动作、操作人与角色快照、意见、时间 |
+| `report` | 举报单：目标日记、举报人、理由、`PENDING/ACCEPTED/REJECTED`、处理人与处理说明 |
+| `announcement` | 公告：标题、正文、发布人、`status`、`pinned`、逻辑删除 |
+| `tag` | 标签：名称（唯一）、展示色、创建人、逻辑删除 |
+
+**审计与支撑 3 张**
+
+| 表 | 用途 |
+|---|---|
+| `notification` | 站内通知：接收者、类型、标题、正文、跳转路径、关联业务、`read_flag` |
+| `sys_operation_log` | 操作审计：操作人快照、模块/动作、HTTP 方法/路径、IP、成败、耗时、脱敏后的参数摘要 |
+| `ai_call_log` | AI 调用记录（模块预留）：场景、模型、token 数、耗时、成败 |
+
+### 关键索引
+
+| 索引 | 表 | 支撑的查询 |
+|---|---|---|
+| `uk_user_username` / `uk_user_email` | `sys_user` | 注册查重；**逻辑删除的账号仍占用唯一索引**，所以查重要查全集 |
+| `uk_report_diary_reporter` | `report` | 同一人对同一篇只能举报一次，并发下由唯一索引兜底 |
+| `idx_diary_author_status` | `diary` | "我的日记 + 按状态筛选"的分页 |
+| `idx_diary_status_published` | `diary` | 公开流按发布时间倒序 |
+| `idx_notif_user_read_created` | `notification` | "我的未读通知"列表与未读数（覆盖索引） |
+| `idx_oplog_user_created` / `idx_oplog_module` | `sys_operation_log` | 审计按人、按模块 + 时间范围筛选 |
+| `uk_tag_name` | `tag` | 标签重名；同样不含 `deleted` 列 |
 
 ## 功能清单
 
@@ -319,26 +544,26 @@ cd backend
 mvn test
 ```
 
-当前 **301 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
+当前 **394 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
-| `AuthApplicationServiceTest` | 27 | 注册查重/默认角色缺失/空用户名；登录成功与失败、锁定在验密码之前判断、禁用账号；刷新令牌的空值/误用访问令牌/已拉黑/账号不存在/已禁用/版本落后六种拒绝；登出按剩余 TTL 拉黑；`/me` 与权限快照回源数据库 |
+| `AuthApplicationServiceTest` | 37 | 注册查重/默认角色缺失/空用户名；登录成功与失败、锁定在验密码之前判断、禁用账号；刷新令牌的空值/误用访问令牌/已拉黑/账号不存在/已禁用/版本落后六种拒绝；登出按剩余 TTL 拉黑；`/me` 与权限快照回源数据库 |
 | `DiaryApplicationServiceTest` | 22 | 新建一律落草稿、标签不存在 404、审核中不可编辑、跨作者改/删 403、提交/撤回/收回三种流转、可见性三选一、`allowedActions` 按身份过滤、列表强制带作者 |
 | `DiaryAuditServiceTest` | 14 | 待审队列只查 PENDING、通过/驳回/下架留痕、驳回理由必填、非法流转 409、不能审自己的日记、流水时间线映射、动作按权限过滤 |
 | `ReportApplicationServiceTest` | 9 | 举报落库、不能举报自己、草稿与私密不可举报、重复举报 409、目标不存在 404、我的举报只含本人 |
 | `ReportHandleServiceTest` | 10 | 判定成立/驳回、联动下架、无 `diary:takedown` 拒绝下架、日记已转私密/已删时跳过下架、不能处理自己的举报、重复处理 409 |
-| `UserManagementServiceTest` | 11 | 禁用自己、最后一个管理员保护、重复操作幂等、角色分配后令牌版本递增与缓存清理 |
-| `RoleManagementServiceTest` | 6 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
+| `UserManagementServiceTest` | 20 | 禁用自己、最后一个管理员保护、重复操作幂等、角色分配后令牌版本递增与缓存清理 |
+| `RoleManagementServiceTest` | 14 | ADMIN 权限集锁定、覆盖式授权、批量令牌失效、未知权限 ID 拒绝 |
 | `LoginAttemptRecorderTest` | 3 | 失败计数落库、到达阈值锁定并清零、阈值以下不锁 |
 | `OperatorSnapshotTest` | 4 | 顶级角色优先取（ADMIN > REVIEWER > OPERATOR > USER）、无角色记 UNKNOWN |
-| `TagApplicationServiceTest` | 2 | 标签列表映射、空库返回空列表而非 null |
+| `TagApplicationServiceTest` | 14 | 标签列表映射、空库返回空列表而非 null |
 | `OperationLogServiceTest` | 6 | 分页越界收敛（page<1→1、size≤0→20）、size 上限 100、时间范围传反自动对调、空白归一为 null、查询条件原样透传、模块下拉 |
-| `DiaryControllerTest` | 8 | HTTP 契约：创建返回草稿、空标题/未来日期 400、详情与动作、分页透传、删除 data 为 null、409 与 403 的错误码映射 |
+| `DiaryControllerTest` | 9 | HTTP 契约：创建返回草稿、空标题/未来日期 400、详情与动作、分页透传、删除 data 为 null、409 与 403 的错误码映射 |
 | `AdminDiaryControllerTest` | 7 | 队列、通过时意见透传、省略请求体不报错、驳回缺理由 400、下架、审核流水、日记不存在 404 |
 | `AuthControllerTest` | 7 | 登录返回双令牌、失败统一 401/40101、空用户名 400、重名 409、弱密码被注解拦下、注册响应不含密码字段、登出透传身份 |
 | `AdminOperationLogControllerTest` | 5 | 默认分页参数、全部筛选条件绑定、size 超限由构造器收敛、时间范围传反自动对调、模块下拉 |
-| `UserTest` | 10 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
+| `UserTest` | 14 | 注册校验（用户名/邮箱/密码哈希）、登录失败计数、阈值触发锁定、锁定按时间自动过期、禁用账号、令牌版本递增 |
 | `JwtTokenProviderTest` | 8 | 双令牌签发互异、access 与 refresh 的 jti 不同、载荷完整还原、篡改签名、已过期、签发者不匹配、空串与非法格式 |
 | `PasswordStrengthValidatorTest` | 12 | 合法密码、纯数字、纯字母、过短、过长、含空格、含中文、null 交给 `@NotBlank`、8 位与 20 位边界 |
 | `DaytracePermissionEvaluatorTest` | 12 | 能力级与资源级两种用法、`:own` 后缀必过归属校验、未注册资源默认拒绝、匿名与无权限码拒绝 |
@@ -350,33 +575,72 @@ mvn test
 | `AnnouncementServiceTest` | 10 | 发布人取登录态、置顶落库、下线连带清置顶、删除先校验存在、前台详情隐藏下线公告、前台两个列表强制已发布 |
 | `AnnouncementTest` | 13 | 标题/正文必填与长度上限（按码点）、发布默认不置顶、编辑不动状态与置顶、下线自动清置顶、下线态禁止置顶、重新发布不恢复置顶 |
 | `AnnouncementSearchQueryTest` | 8 | 前台两个工厂方法的强制约束、管理端状态大小写不敏感、**状态写错抛业务异常而非 500**、分页与关键字规范化 |
+| `NotificationTest` | 13 | 超长正文截断而非抛异常（通知是副作用，不能反噬已提交的业务）、必填项缺失拒绝、未知类型回落 SYSTEM、标记已读幂等 |
+| `NotificationApplicationServiceTest` | 9 | 查询条件只能来自登录态、空结果短路不多查一次、未读过滤下推到仓储、标他人通知与标不存在统一 40410 |
+| `NotificationEventListenerTest` | 12 | 审核通过/驳回/下架三种事件映射、提交与撤回不通知、操作人即作者时跳过、仓储异常只记日志不外抛 |
+| `NotificationControllerTest` | 7 | HTTP 契约：分页结构含 typeLabel、unreadOnly 透传、未读数返回裸数字、40410 映射、全部已读返回条数 |
+| `RoleTest` | 5 | 编码统一大写与格式校验、改名保留 code 与内置标记、isAdmin 判定 |
+| `StatsServiceTest` | 3 | 趋势按天补 0、天数越界收敛、四类存量计数原样透传 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段，`mvn test` 后直接打开即可）。
 
-实测数字（2026-12-07，301 个用例）：
+![JaCoCo 覆盖率总览](docs/images/coverage.png)
+
+实测数字（2026-12-09，394 个用例）：
 
 | 范围 | 行覆盖 | 说明 |
 |---|---|---|
-| **Application Service 层** | **96.1%**（468/487） | 任务书要求 ≥60%，共 12 个服务；`AnnouncementService` 70.7%，其余多为 100% |
-| **Domain 层** | **97.5%**（347/356） | 聚合根、状态机、值对象 |
-| 审计切面与脱敏 | 89.2%（99/111） | 切面 85.9%、脱敏器 100%；未覆盖的全部是异常降级分支 |
-| Interfaces 层 | 38.7%（53/137） | 五个 Controller 的 HTTP 契约已测；公告两个 Controller 只有端到端冒烟覆盖 |
-| Infrastructure 层 | 19.5%（199/1022） | 主要是 PO 的 Lombok 读写方法与 MyBatis Mapper 声明，需要集成测试才能覆盖 |
-| 整体 | 55.9%（1210/2164） | 被 PO/Mapper 的样板代码拉低，不代表业务逻辑质量 |
+| **Application Service 层** | **96.4%**（596/618） | 任务书要求 ≥60%；14 个服务中 10 个 100%，最低的 `AnnouncementService` 也在 85% 以上 |
+| **Domain 层** | **97.6%**（439/450） | 聚合根、状态机、值对象 |
+| Application 其余（DTO / query / command） | 90.8%（157/173） | 查询对象的参数解析与规范化 |
+| 审计切面与脱敏 | 89.2%（99/111） | 未覆盖的全部是异常降级分支 |
+| Interfaces 层 | 34.9%（59/169） | 六个 Controller 的 HTTP 契约已测；公告与统计只有端到端冒烟覆盖 |
+| Infrastructure 其余 | 13.2%（144/1094） | 主要是 PO 的 Lombok 读写方法与 Mapper 声明，需要集成测试才能覆盖 |
+| **整体** | **57.1%**（1494/2618） | 被 infra 样板代码拉低；真正写业务的两层（Service + Domain）都在 96% 以上 |
+
+![Service 层覆盖率明细](docs/images/coverage-service.png)
 
 > 未覆盖的 Service 代码主要是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
 
-覆盖率报告截图：
-
-<!-- 待补：打开 backend/target/site/jacoco/index.html，截取页面顶部含 98.4% 的表格，
-     存为 docs/images/coverage.png，然后把下面这行取消注释 -->
-<!-- ![JaCoCo 覆盖率报告](docs/images/coverage.png) -->
-
-> 截图需人工补一张（本机无头浏览器不可用，无法自动生成）。位置：`docs/images/coverage.png`。
-
 ## 附加分申请
 
-（待补充：每一项做了什么、代码位置、如何验证）
+对照任务书第六节，以下三项按"做完整"的标准申请，其余项（WebSocket、外部系统对接、AI 集成、无障碍）未做或只做了预留，如实说明。
+
+### 1. 架构升级：DDD 分层 + 六边形（端口与适配器）— 申请 +2
+
+- **做了什么**：后端按 `interfaces / application / domain / infrastructure` 四层组织，领域层零框架依赖；跨层通过 `application/port` 下的接口反转依赖（`TokenIssuer`、`SessionInvalidator`、`OperationLogAppender`、`StatsQueryPort`、`UserQueryPort` 等），基础设施层提供实现。
+- **代码位置**：`backend/src/main/java/com/daytrace/{domain,application,infrastructure,interfaces}`；端口在 `application/port/`，实现在 `infrastructure/`。
+- **如何验证**：`domain` 包里搜不到任何 `org.springframework` 或 `com.baomidou` 的 import；`DiaryStateMachineTest`、`DiaryTest` 等 100+ 用例不启动 Spring、不连数据库即可跑完。
+- **架构图**：见上文「系统架构」两张图。
+
+### 2. 安全增强 — 申请 +1
+
+四项全部落地，不是只做一项：
+
+| 能力 | 实现位置 | 验证方式 |
+|---|---|---|
+| Access / Refresh 双令牌轮换 | `JwtTokenProvider`、`AuthApplicationService#refresh` | 用访问令牌去刷新、用已作废的 jti 刷新、用旧版本号刷新，三者均被拒绝（`AuthApplicationServiceTest`） |
+| 登录失败锁定 | `User#onLoginFailure`、`LoginAttemptRecorder` | 连续失败达阈值后锁定 15 分钟，锁定判断发生在验密码之前，避免响应时间泄露密码正确性 |
+| 操作审计日志 | `@AuditLog` + `OperationLogAspect`（AOP，`HIGHEST_PRECEDENCE + 100`） | **失败的越权尝试也会留痕**；密码与令牌入库前已脱敏；审计写入失败不影响业务返回值 |
+| 数据级权限 | `DaytracePermissionEvaluator` + Service 内 `assertOwnedBy` | alice 改 bob 的日记返回 403；把 URL 里的 ID 换成别人的同样被拦 |
+
+另有：登出把 jti 加入 Redis 黑名单（旧令牌立即 401）、改密/禁用/改角色递增 `tokenVersion` 让全部会话失效、参数化查询（无 SQL 拼接）。
+
+### 3. 自动化测试进阶：CI 自动运行测试 — 申请 +0.5
+
+- **做了什么**：`.github/workflows/backend-ci.yml`，push 与 PR 到 `main` 时自动跑 `mvn test jacoco:report`，并把覆盖率与 surefire 报告作为 artifact 上传。
+- **如何验证**：GitHub 仓库 Actions 页签下的 `backend-ci` 运行记录。
+- **附带说明**：测试全部是纯单元测试（Mockito + MockMvc），不依赖 MySQL/Redis，所以 CI 里不需要起任何服务容器。
+
+### 未做项的如实说明
+
+| 附加项 | 状态 |
+|---|---|
+| WebSocket 实时更新 | 未做。通知走 REST + 前端轮询，站内信已落库；`DiaryStatusChangedEvent` / `ReportHandledEvent` 事件已埋好，后续加一个监听器即可推送 |
+| 对接外部系统 | 未做（无二维码、邮件、支付、对象存储） |
+| AI 集成 | 数据表 `ai_call_log`、权限码 `ai:summary` 已预留，接口未实现 |
+| 无障碍访问 | 未做（前端由组员负责，未做专项适配） |
+
 
 ## 第三方代码声明
 
