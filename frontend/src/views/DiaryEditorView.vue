@@ -55,10 +55,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createDiary, updateDiary, getDiary, submitDiary } from '@/api/diary'
 import { listTags } from '@/api/tag'
+
+const today = () => {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -75,7 +81,7 @@ const canSubmit = computed(() => ['DRAFT', 'REJECTED', 'PRIVATE'].includes(curre
 const form = reactive({
   title: '',
   content: '',
-  diaryDate: new Date().toISOString().slice(0, 10),
+  diaryDate: today(),
   publicVisible: false,
   tagIds: []
 })
@@ -98,9 +104,10 @@ async function save() {
       await updateDiary(id.value, payload())
     } else {
       const created = await createDiary(payload())
+      currentStatus.value = created.status || 'DRAFT'
       router.replace({ name: 'diary-edit', params: { id: created.id } })
     }
-    if (isEdit.value) window.alert('保存成功')
+    window.alert('保存成功')
   } catch (e) {
     error.value = e.message || '保存失败'
   } finally {
@@ -127,27 +134,38 @@ function goBack() {
   router.push({ name: 'diaries' })
 }
 
+async function loadDiary(pid) {
+  loading.value = true
+  error.value = ''
+  try {
+    const data = await getDiary(pid)
+    form.title = data.title || ''
+    form.content = data.content || ''
+    form.diaryDate = data.diaryDate || ''
+    form.publicVisible = Boolean(data.publicVisible)
+    form.tagIds = (data.tags || []).map((t) => t.id)
+    currentStatus.value = data.status || ''
+  } catch (e) {
+    error.value = e.message || '日记加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     tags.value = await listTags()
   } catch {
     tags.value = []
   }
-  if (isEdit.value) {
-    try {
-      const data = await getDiary(id.value)
-      form.title = data.title || ''
-      form.content = data.content || ''
-      form.diaryDate = data.diaryDate || ''
-      form.publicVisible = Boolean(data.publicVisible)
-      form.tagIds = (data.tags || []).map((t) => t.id)
-      currentStatus.value = data.status || ''
-    } catch (e) {
-      error.value = e.message || '日记加载失败'
-    } finally {
-      loading.value = false
-    }
-  }
+  if (isEdit.value) await loadDiary(id.value)
+  else loading.value = false
+})
+
+// 新建保存后 router.replace 到同一路由的另一个 params，组件实例被复用，
+// onMounted 不会重跑，这里监听 id 变化兜住详情回填与状态刷新。
+watch(() => route.params.id, (v) => {
+  if (v) loadDiary(v)
 })
 </script>
 

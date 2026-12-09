@@ -3,19 +3,23 @@
     <header class="review__head">
       <div>
         <h1>审核台</h1>
-        <p class="review__sub">待审核日记队列，通过 / 驳回会写审核记录并推送给作者</p>
+        <p class="review__sub">待审核日记队列，通过 / 驳回会写审核记录并推送给作者；切换到「已发布」可强制下架</p>
       </div>
-      <span class="review__count">待审 {{ pageResult.total }} 篇</span>
+      <span class="review__count">{{ filters.status === 'PENDING' ? '待审' : '已发布' }} {{ pageResult.total }} 篇</span>
     </header>
 
     <div class="review__filters">
+      <select v-model="filters.status" @change="reload">
+        <option value="PENDING">待审核</option>
+        <option value="PUBLISHED">已发布</option>
+      </select>
       <input v-model.trim="filters.keyword" type="search" placeholder="搜索标题或正文" @keyup.enter="reload" />
       <button class="btn btn--ghost" type="button" @click="reload">查询</button>
     </div>
 
     <p v-if="loading" class="review__state">加载中…</p>
     <p v-else-if="error" class="review__state review__state--error">{{ error }}</p>
-    <p v-else-if="items.length === 0" class="review__state">暂无待审核日记</p>
+    <p v-else-if="items.length === 0" class="review__state">{{ filters.status === 'PENDING' ? '暂无待审核日记' : '暂无已发布日记' }}</p>
 
     <ul v-else class="review__items">
       <li v-for="item in items" :key="item.id" class="review-card">
@@ -26,8 +30,10 @@
         <p class="review-card__excerpt">{{ item.excerpt }}</p>
         <div class="review-card__actions">
           <button class="btn" type="button" @click="openDetail(item.id)">查看详情</button>
-          <button class="btn btn--approve" type="button" @click="openDecision(item, 'approve')">通过</button>
-          <button class="btn btn--reject" type="button" @click="openDecision(item, 'reject')">驳回</button>
+          <template v-if="filters.status === 'PENDING'">
+            <button class="btn btn--approve" type="button" @click="openDecision(item, 'approve')">通过</button>
+            <button class="btn btn--reject" type="button" @click="openDecision(item, 'reject')">驳回</button>
+          </template>
         </div>
       </li>
     </ul>
@@ -88,14 +94,14 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import {
-  pendingDiaries, getDiaryForAudit, approveDiary, rejectDiary,
+  pendingDiaries, listPublicDiaries, getDiaryForAudit, approveDiary, rejectDiary,
   takedownDiary, diaryAuditRecords
 } from '@/api/diary'
 
 const items = ref([])
 const page = ref(1)
 const pageResult = ref({ total: 0, totalPages: 0 })
-const filters = reactive({ keyword: '' })
+const filters = reactive({ status: 'PENDING', keyword: '' })
 const loading = ref(false)
 const error = ref('')
 const detail = ref(null)
@@ -110,7 +116,10 @@ async function load(target = 1) {
   try {
     const params = { page: target, size: 10 }
     if (filters.keyword) params.keyword = filters.keyword
-    const data = await pendingDiaries(params)
+    // 后端仅提供 /admin/diaries/pending 按状态查；已发布列表复用公开流接口。
+    const data = filters.status === 'PENDING'
+      ? await pendingDiaries(params)
+      : await listPublicDiaries(params)
     items.value = data.records || []
     page.value = data.page || target
     pageResult.value = data
@@ -160,12 +169,13 @@ async function commitDecision() {
   }
 }
 
-// 已发布日记的下架入口：在详情里根据 allowedActions 动态出现
+// 已发布日记的下架入口：详情弹窗里根据 allowedActions 动态出现
 async function doTakedown(d) {
   if (!window.confirm(`确定下架《${d.title}》吗？`)) return
   try {
     await takedownDiary(d.id, { remark: '管理端下架' })
     detail.value = null
+    await load(page.value)
   } catch (e) {
     window.alert(e.message || '下架失败')
   }
@@ -180,7 +190,8 @@ onMounted(() => load(1))
 .review__sub { margin-top: 4px; color: #888; font-size: 13px; }
 .review__count { color: #b8860b; font-size: 13px; }
 .review__filters { display: flex; gap: 10px; margin-bottom: 20px; }
-.review__filters input { flex: 1; padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; outline: none; }
+.review__filters select, .review__filters input { padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; outline: none; }
+.review__filters input { flex: 1; }
 .review__state { padding: 40px 0; color: #999; text-align: center; }
 .review__state--error { color: #c0392b; }
 .review__items { display: flex; flex-direction: column; gap: 12px; }
