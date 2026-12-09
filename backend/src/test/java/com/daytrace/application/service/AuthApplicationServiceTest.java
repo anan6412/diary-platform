@@ -540,6 +540,69 @@ class AuthApplicationServiceTest {
         verifyNoInteractions(tokenRevocation);
     }
 
+    /* ---------------- 自助改资料 ---------------- */
+
+    private static LoginUser me() {
+        return new LoginUser(USER_ID, "alice", List.of(Role.USER), List.of("diary:create"), "jti-1", 0L);
+    }
+
+    @Test
+    @DisplayName("改资料：返回最新的用户信息，昵称已更新")
+    void updateProfile_returnsFreshUser() {
+        // 用一个 holder 模拟"落库之后再查能读到新值"：updateProfile 里 save 完会回源查一次
+        User[] stored = {activeUser()};
+        when(userRepository.findById(USER_ID)).thenAnswer(invocation -> Optional.of(stored[0]));
+        when(userRepository.save(any())).thenAnswer(invocation -> {
+            stored[0] = invocation.getArgument(0);
+            return stored[0];
+        });
+        when(userRepository.findRoleCodesByUserId(USER_ID)).thenReturn(List.of(Role.USER));
+        when(userRepository.findPermissionCodesByUserId(USER_ID)).thenReturn(List.of("diary:create"));
+
+        MeVO updated = service.updateProfile(me(), "新昵称", "alice@example.com");
+
+        assertEquals("新昵称", updated.nickname());
+        assertEquals("alice", updated.username());
+        verify(userRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("改资料：邮箱被他人占用返回 40902，且不落库")
+    void updateProfile_rejectsTakenEmail() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(userRepository.existsByEmail("taken@example.com")).thenReturn(true);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.updateProfile(me(), "新昵称", "taken@example.com"));
+
+        assertEquals(ErrorCode.EMAIL_EXISTS, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("改资料：邮箱没变时不查重，避免被自己拦住")
+    void updateProfile_sameEmailSkipsDuplicateCheck() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(activeUser()));
+        when(userRepository.findRoleCodesByUserId(USER_ID)).thenReturn(List.of(Role.USER));
+        when(userRepository.findPermissionCodesByUserId(USER_ID)).thenReturn(List.of());
+
+        service.updateProfile(me(), "新昵称", "alice@example.com");
+
+        verify(userRepository, never()).existsByEmail(any());
+        verify(userRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("改资料：账号已被删除时按未授权处理")
+    void updateProfile_missingUser() {
+        when(userRepository.findById(USER_ID)).thenReturn(Optional.empty());
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.updateProfile(me(), "新昵称", null));
+
+        assertEquals(ErrorCode.UNAUTHORIZED, e.getErrorCode());
+    }
+
     /* ---------------- 构造工具 ---------------- */
 
     private static User activeUser() {
