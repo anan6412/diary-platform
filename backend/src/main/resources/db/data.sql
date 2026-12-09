@@ -46,6 +46,7 @@ VALUES ('diary:create', '创建日记', 'diary', '新建自己的日记'),
        ('report:handle', '处理举报', 'report', '判定举报成立或驳回'),
        ('announcement:read', '查看公告', 'announcement', '读取平台公告'),
        ('announcement:manage', '管理公告', 'announcement', '发布、修改、下线公告'),
+       ('notification:read', '查看站内通知', 'notification', '读取本人的站内通知与未读数'),
        ('stats:view', '查看运营数据', 'stats', '平台概览与趋势统计'),
        ('ai:summary', '使用 AI 能力', 'ai', '摘要、情绪分析、标签推荐、自然语言搜索'),
        ('user:list', '查看用户列表', 'user', '分页查询用户'),
@@ -66,7 +67,7 @@ FROM `sys_role` r,
 WHERE r.code = 'USER'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
-                 'announcement:read', 'ai:summary');
+                 'announcement:read', 'ai:summary', 'notification:read');
 
 -- REVIEWER：USER 的全部权限 + 审核与举报处理
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -77,7 +78,8 @@ WHERE r.code = 'REVIEWER'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
                  'announcement:read', 'ai:summary',
-                 'diary:audit', 'diary:takedown', 'diary:read:all', 'report:handle', 'report:read:all');
+                 'diary:audit', 'diary:takedown', 'diary:read:all', 'report:handle', 'report:read:all',
+                 'notification:read');
 
 -- OPERATOR：USER 的全部权限 + 标签、公告、数据看板
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -88,7 +90,8 @@ WHERE r.code = 'OPERATOR'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
                  'announcement:read', 'ai:summary',
-                 'tag:manage', 'announcement:manage', 'stats:view', 'diary:read:all');
+                 'tag:manage', 'announcement:manage', 'stats:view', 'diary:read:all',
+                 'notification:read');
 
 -- ADMIN：全部权限
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -204,6 +207,22 @@ VALUES (6, 4, '这篇内容疑似广告', 'PENDING', NULL, NULL, NULL, DATE_SUB(
 INSERT INTO `announcement` (`title`, `content`, `publisher_id`, `status`, `pinned`, `created_at`)
 VALUES ('欢迎来到日迹', '日迹是一个安静的日记本。你的私密日记只有你能看到，公开内容会经过审核后进入社区。', 3, 1, 1, DATE_SUB(NOW(), INTERVAL 10 DAY)),
        ('关于公开内容的规范', '请勿在公开日记中包含他人隐私、具体公司信息与联系方式。违规内容可能被下架。', 3, 1, 0, DATE_SUB(NOW(), INTERVAL 5 DAY));
+
+-- -------------------------------------------------------------
+-- 站内通知（演示：审核结果与举报处理结果两条链路）
+-- -------------------------------------------------------------
+INSERT INTO `notification` (`user_id`, `type`, `title`, `content`, `link`, `biz_type`, `biz_id`, `read_flag`,
+                            `created_at`)
+VALUES (4, 'DIARY_APPROVED', '《读《被讨厌的勇气》》已通过审核', '审核意见：内容健康，通过', '/diaries/3', 'DIARY', 3, 1,
+        DATE_SUB(NOW(), INTERVAL 3 DAY)),
+       (4, 'DIARY_REJECTED', '《一篇被驳回的日记》未通过审核', '审核意见：措辞不当，不适合公开展示', '/diaries/5', 'DIARY', 5, 0,
+        DATE_SUB(NOW(), INTERVAL 7 DAY)),
+       (4, 'DIARY_TAKEN_DOWN', '《被下架的一篇》已被下架', '处理说明：涉及具体公司信息，存在风险', '/diaries/10', 'DIARY', 10, 0,
+        DATE_SUB(NOW(), INTERVAL 9 DAY)),
+       (5, 'REPORT_ACCEPTED', '你的举报已成立', '处理说明：举报成立，已通知作者修改', '/diaries/9', 'REPORT', 3, 1,
+        DATE_SUB(NOW(), INTERVAL 3 DAY)),
+       (4, 'REPORT_REJECTED', '你的举报未成立', '处理说明：核实后内容正常，举报不成立', '/diaries/7', 'REPORT', 2, 1,
+        DATE_SUB(NOW(), INTERVAL 6 DAY));
 
 -- -------------------------------------------------------------
 -- AI 调用记录（示例，便于运营统计）

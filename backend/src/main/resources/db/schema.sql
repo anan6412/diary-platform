@@ -2,7 +2,7 @@
 --  日迹 Diary Platform 建表脚本
 --  数据库：MySQL 8.0+
 --  用法：mysql -u root -p < schema.sql
---  说明：包含 RBAC 5 张表 + 业务 6 张表 + 审计 2 张表，共 13 张
+--  说明：包含 RBAC 5 张表 + 业务 6 张表 + 审计 2 张表 + 通知 1 张，共 14 张
 -- =============================================================
 
 CREATE DATABASE IF NOT EXISTS `diary_platform`
@@ -305,5 +305,31 @@ CREATE TABLE `sys_operation_log`
     KEY `idx_oplog_module` (`module`, `created_at`)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='操作审计日志表';
+
+-- -------------------------------------------------------------
+-- 14. notification  站内通知
+-- -------------------------------------------------------------
+-- 为什么通知要落库而不是"实时推一条就完"：推送是一次性的，用户没在线就丢了。
+-- 站内信是那条推送的存档，两者读的是同一份数据。
+DROP TABLE IF EXISTS `notification`;
+CREATE TABLE `notification`
+(
+    `id`         BIGINT       NOT NULL AUTO_INCREMENT,
+    `user_id`    BIGINT       NOT NULL COMMENT '接收者',
+    `type`       VARCHAR(30)  NOT NULL COMMENT 'DIARY_APPROVED/DIARY_REJECTED/DIARY_TAKEN_DOWN/REPORT_ACCEPTED/REPORT_REJECTED/ANNOUNCEMENT',
+    `title`      VARCHAR(100) NOT NULL COMMENT '标题，一句话说清发生了什么',
+    `content`    VARCHAR(500)  DEFAULT NULL COMMENT '正文，通常含审核意见或处理说明',
+    `link`       VARCHAR(255)  DEFAULT NULL COMMENT '前端跳转路径',
+    `biz_type`   VARCHAR(30)   DEFAULT NULL COMMENT '关联业务类型：DIARY/REPORT/ANNOUNCEMENT',
+    `biz_id`     BIGINT        DEFAULT NULL COMMENT '关联业务主键',
+    `read_flag`  TINYINT      NOT NULL DEFAULT 0 COMMENT '0 未读，1 已读',
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    -- 列表查询是"我的 + 按未读筛 + 时间倒序"，三列合成一个索引，
+    -- 未读数统计也走它（覆盖索引，不回表）
+    KEY `idx_notif_user_read_created` (`user_id`, `read_flag`, `created_at`),
+    CONSTRAINT `fk_notif_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='站内通知表';
 
 SET FOREIGN_KEY_CHECKS = 1;

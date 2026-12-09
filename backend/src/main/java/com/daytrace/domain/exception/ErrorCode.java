@@ -63,7 +63,14 @@ public enum ErrorCode {
     TAG_NAME_EXISTS(409, 40910, "标签名已被占用"),
 
     /* ---------- 账号自助 ---------- */
-    WRONG_OLD_PASSWORD(400, 40005, "原密码不正确");
+    WRONG_OLD_PASSWORD(400, 40005, "原密码不正确"),
+
+    /* ---------- 站内通知 ---------- */
+    /**
+     * 通知不存在或不属于本人 —— 两种情况共用一条文案。
+     * 区分开会让人可以拿别人的通知 ID 试探"这条存在吗"。
+     */
+    NOTIFICATION_NOT_FOUND(404, 40410, "通知不存在");
 
     private final int httpStatus;
     private final int code;
