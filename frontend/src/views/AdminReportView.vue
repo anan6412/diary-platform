@@ -25,7 +25,7 @@
       <li v-for="item in items" :key="item.id" class="report-card">
         <div class="report-card__top">
           <span class="badge" :class="statusClass(item.status)">{{ item.statusLabel || item.status }}</span>
-          <span class="report-card__target">《{{ item.diaryTitle }}》（{{ item.diaryStatus }}）</span>
+          <span class="report-card__target">《{{ item.diaryTitle }}》（{{ diaryStatusLabel(item.diaryStatus) }}）</span>
           <time class="report-card__time">{{ formatTime(item.createdAt) }}</time>
         </div>
         <p class="report-card__reason">举报人：{{ item.reporterName || ('用户#' + item.reporterId) }} · 理由：{{ item.reason }}</p>
@@ -136,6 +136,10 @@ async function commitHandle() {
 
 function statusClass(status) {
   return { PENDING: 'badge--pending', ACCEPTED: 'badge--accepted', REJECTED: 'badge--rejected' }[status] || ''
+}
+
+function diaryStatusLabel(status) {
+  return { PUBLISHED: '已发布', TAKEN_DOWN: '已下架', PRIVATE: '已转私密', PENDING: '待审核', REJECTED: '已驳回' }[status] || status || '未知'
 }
 
 function formatTime(value) {

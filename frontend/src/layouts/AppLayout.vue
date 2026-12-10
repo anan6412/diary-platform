@@ -30,15 +30,17 @@
           </li>
         </ul>
 
-        <p class="layout__group">管理</p>
-        <ul class="layout__menu">
-          <li v-if="auth.hasPermission('announcement:manage')">
-            <router-link to="/admin/announcements">公告管理</router-link>
-          </li>
-          <li v-if="auth.hasPermission('role:manage')">
-            <router-link to="/rbac">用户与权限</router-link>
-          </li>
-        </ul>
+        <template v-if="auth.hasPermission('announcement:manage') || auth.hasPermission('role:manage')">
+          <p class="layout__group">管理</p>
+          <ul class="layout__menu">
+            <li v-if="auth.hasPermission('announcement:manage')">
+              <router-link to="/admin/announcements">公告管理</router-link>
+            </li>
+            <li v-if="auth.hasPermission('role:manage')">
+              <router-link to="/rbac">用户与权限</router-link>
+            </li>
+          </ul>
+        </template>
       </nav>
 
       <div class="layout__user">

@@ -40,11 +40,13 @@
             <td>{{ u.nickname || '-' }}</td>
             <td>{{ u.email || '-' }}</td>
             <td>{{ (u.roles || []).join(', ') || '-' }}</td>
-            <td><span class="badge" :class="u.status === 'ENABLED' || u.status === 'ACTIVE' ? 'badge--on' : 'badge--off'">{{ statusLabel(u.status) }}</span></td>
+            <td>
+              <span class="badge" :class="u.locked ? 'badge--off' : (isEnabled(u) ? 'badge--on' : 'badge--off')">{{ accountStatus(u) }}</span>
+            </td>
             <td>{{ formatTime(u.lastLoginAt) }}</td>
             <td class="ops">
-              <button type="button" @click="toggleStatus(u)">{{ isEnabled(u) ? '禁用' : '启用' }}</button>
-              <button type="button" @click="unlock(u)">解锁</button>
+              <button type="button" v-if="u.username !== auth.user?.username" @click="toggleStatus(u)">{{ isEnabled(u) ? '禁用' : '启用' }}</button>
+              <button type="button" v-if="u.locked" @click="unlock(u)">解锁</button>
               <button type="button" @click="openRoles(u)">分配角色</button>
             </td>
           </tr>
@@ -152,7 +154,9 @@ import {
   listRoles, listPermissions, replaceRolePermissions,
   listOperationLogs, listLogModules
 } from '@/api/admin'
+import { useAuthStore } from '@/stores/auth'
 
+const auth = useAuthStore()
 const tab = ref('users')
 
 /* ---- 用户管理 ---- */
@@ -209,6 +213,14 @@ function isEnabled(u) {
 
 function statusLabel(status) {
   return isEnabled({ status }) ? '启用' : '禁用'
+}
+
+function accountStatus(u) {
+  if (u.locked) {
+    const n = Number(u.failedLoginCount || 0)
+    return n > 0 ? `已锁定（失败 ${n} 次）` : '已锁定'
+  }
+  return statusLabel(u.status)
 }
 
 async function toggleStatus(u) {
