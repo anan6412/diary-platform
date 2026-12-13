@@ -1,23 +1,208 @@
 <template>
   <div class="reading">
-    <h1>阅读页</h1>
-    <p class="hint">公开阅读页占位 —— 等设计稿到位后按图实现。</p>
+    <header class="reading__head">
+      <div>
+        <h1>公开日记</h1>
+        <p class="reading__sub">已发布且作者未收回的日记，按日记日期倒序</p>
+      </div>
+      <router-link class="reading__back" to="/diaries">返回我的日记</router-link>
+    </header>
+
+    <div class="reading__filters">
+      <input v-model.trim="filters.keyword" type="search" placeholder="搜索标题或正文" @keyup.enter="reload" />
+      <select v-model="filters.tagId" @change="reload">
+        <option value="">全部标签</option>
+        <option v-for="tag in tags" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
+      </select>
+      <button class="btn btn--ghost" type="button" @click="reload">查询</button>
+    </div>
+
+    <p v-if="loading" class="reading__state">加载中…</p>
+    <p v-else-if="error" class="reading__state reading__state--error">{{ error }}</p>
+    <p v-else-if="items.length === 0" class="reading__state">暂无公开日记</p>
+
+    <ul v-else class="reading__items">
+      <li v-for="item in items" :key="item.id" class="reading-card">
+        <div class="reading-card__top">
+          <button class="reading-card__title" type="button" @click="openDetail(item.id)">{{ item.title }}</button>
+          <time class="reading-card__date">{{ item.diaryDate }}</time>
+        </div>
+        <p class="reading-card__excerpt">{{ item.excerpt }}</p>
+        <div class="reading-card__tags">
+          <span v-for="tag in item.tags || []" :key="tag.id" :style="{ color: tag.color }">#{{ tag.name }}</span>
+          <span v-if="item.mood" class="reading-card__mood">情绪：{{ item.mood }}</span>
+        </div>
+        <div class="reading-card__actions">
+          <button class="btn" type="button" @click="openDetail(item.id)">查看全文</button>
+        </div>
+      </li>
+    </ul>
+
+    <footer v-if="pageResult.totalPages > 1" class="reading__pager">
+      <button class="btn btn--ghost" type="button" :disabled="page <= 1" @click="load(page - 1)">上一页</button>
+      <span>第 {{ page }} / {{ pageResult.totalPages }} 页 · 共 {{ pageResult.total }} 条</span>
+      <button class="btn btn--ghost" type="button" :disabled="page >= pageResult.totalPages" @click="load(page + 1)">下一页</button>
+    </footer>
+
+    <!-- 全文弹窗：公开已发布日记对任何登录用户放行，复用详情接口 -->
+    <div v-if="detail" class="modal" @click.self="closeDetail">
+      <div class="modal__body">
+        <button class="modal__close" type="button" @click="closeDetail">×</button>
+        <h2>{{ detail.title }}</h2>
+        <p class="modal__meta">{{ detail.diaryDate }} · {{ detail.wordCount }} 字 · 用户 #{{ detail.authorId }}</p>
+        <div class="modal__tags">
+          <span v-for="tag in detail.tags || []" :key="tag.id" :style="{ color: tag.color }">#{{ tag.name }}</span>
+        </div>
+        <pre class="modal__content">{{ detail.content }}</pre>
+        <div v-if="detail.summary" class="modal__summary"><b>AI 摘要：</b>{{ detail.summary }}（情绪：{{ detail.mood || '未知' }}）</div>
+
+        <div v-if="reportError" class="modal__error">{{ reportError }}</div>
+        <div v-if="reported" class="modal__done">已提交举报，等待管理员处理</div>
+        <div v-if="!reported" class="modal__footer">
+          <button v-if="!reporting" class="btn btn--ghost" type="button" @click="reporting = true">举报</button>
+          <template v-else>
+            <label class="modal__field">
+              <span>举报理由（2~200 字）</span>
+              <textarea v-model="reportReason" rows="3" maxlength="200" placeholder="请说明举报原因"></textarea>
+            </label>
+            <div class="modal__actions">
+              <button class="btn btn--ghost" type="button" @click="reporting = false; reportReason = ''; reportError = ''">取消</button>
+              <button class="btn btn--danger" type="button" :disabled="submittingReport" @click="submitReportFor(detail.id)">
+                {{ submittingReport ? '提交中…' : '确认举报' }}
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
-// 待实现：
-// 1. 仅展示 PUBLISHED 状态的公开日记，其余状态一律 404（不要提示"无权限"，避免探测）
-// 2. 未登录也可访问
-// 3. 阅读进度、喜欢 / 收藏（需要登录，未登录点击时引导去登录页）
+import { onMounted, reactive, ref } from 'vue'
+import { listPublicDiaries, getDiary } from '@/api/diary'
+import { listTags } from '@/api/tag'
+import { submitReport } from '@/api/report'
+
+const items = ref([])
+const tags = ref([])
+const page = ref(1)
+const pageResult = ref({ totalPages: 0, total: 0 })
+const filters = reactive({ keyword: '', tagId: '' })
+const loading = ref(false)
+const error = ref('')
+
+const detail = ref(null)
+const reporting = ref(false)
+const reportReason = ref('')
+const reportError = ref('')
+const reported = ref(false)
+const submittingReport = ref(false)
+
+async function load(target = 1) {
+  loading.value = true
+  error.value = ''
+  try {
+    const params = { page: target, size: 10 }
+    if (filters.keyword) params.keyword = filters.keyword
+    if (filters.tagId) params.tagId = filters.tagId
+    const data = await listPublicDiaries(params)
+    items.value = data.records || []
+    page.value = data.page || target
+    pageResult.value = data
+  } catch (e) {
+    error.value = e.message || '公开日记加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+function reload() {
+  load(1)
+}
+
+async function openDetail(id) {
+  reporting.value = false
+  reportReason.value = ''
+  reportError.value = ''
+  reported.value = false
+  try {
+    detail.value = await getDiary(id)
+  } catch (e) {
+    window.alert(e.message || '日记详情加载失败')
+  }
+}
+
+function closeDetail() {
+  detail.value = null
+}
+
+async function submitReportFor(diaryId) {
+  if (reportReason.value.trim().length < 2) {
+    reportError.value = '举报理由至少 2 个字'
+    return
+  }
+  submittingReport.value = true
+  reportError.value = ''
+  try {
+    await submitReport({ diaryId, reason: reportReason.value.trim() })
+    reported.value = true
+    reporting.value = false
+  } catch (e) {
+    reportError.value = e.message || '举报提交失败'
+  } finally {
+    submittingReport.value = false
+  }
+}
+
+onMounted(async () => {
+  await load(1)
+  try {
+    tags.value = await listTags()
+  } catch {
+    tags.value = []
+  }
+})
 </script>
 
 <style scoped>
-.reading {
-  padding: 80px;
-}
-.hint {
-  color: #999;
-  font-size: 13px;
-}
+.reading { max-width: 860px; }
+.reading__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.reading__sub { margin-top: 4px; color: #888; font-size: 13px; }
+.reading__back { color: #2c7a5b; font-size: 13px; text-decoration: none; }
+.reading__filters { display: flex; gap: 10px; margin-bottom: 20px; }
+.reading__filters input { flex: 1; }
+.reading__filters input, .reading__filters select { padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; outline: none; }
+.reading__state { padding: 40px 0; color: #999; text-align: center; }
+.reading__state--error { color: #c0392b; }
+.reading__items { display: flex; flex-direction: column; gap: 14px; }
+.reading-card { padding: 20px 24px; border: 1px solid #e8e8e8; border-radius: 8px; background: #fff; }
+.reading-card__top { display: flex; align-items: center; justify-content: space-between; }
+.reading-card__title { padding: 0; color: #2c7a5b; background: none; font-size: 16px; font-weight: 600; cursor: pointer; }
+.reading-card__title:hover { text-decoration: underline; }
+.reading-card__date { color: #aaa; font-size: 12px; }
+.reading-card__excerpt { margin-top: 12px; color: #555; font-size: 13px; line-height: 1.9; white-space: pre-wrap; }
+.reading-card__tags { margin-top: 12px; display: flex; gap: 12px; font-size: 12px; }
+.reading-card__mood { color: #999; }
+.reading-card__actions { margin-top: 12px; }
+.reading__pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 24px; color: #888; font-size: 13px; }
+.btn { padding: 8px 16px; border-radius: 6px; color: #fff; background: #2c7a5b; font-size: 13px; }
+.btn--ghost { color: #555; background: #f4f4f4; }
+.btn--danger { background: #c0392b; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0,0,0,.45); z-index: 100; }
+.modal__body { position: relative; width: 720px; max-height: 86vh; overflow-y: auto; padding: 28px 32px; border-radius: 10px; background: #fff; }
+.modal__close { position: absolute; right: 16px; top: 12px; color: #999; font-size: 24px; }
+.modal__body h2 { font-size: 18px; }
+.modal__meta { margin-top: 6px; color: #999; font-size: 12px; }
+.modal__tags { display: flex; gap: 10px; margin-top: 10px; font-size: 12px; }
+.modal__content { margin-top: 16px; padding: 14px; border-radius: 6px; background: #f8f9f8; font-family: inherit; font-size: 13px; line-height: 1.9; white-space: pre-wrap; }
+.modal__summary { margin-top: 12px; color: #666; font-size: 13px; }
+.modal__footer { margin-top: 18px; padding-top: 14px; border-top: 1px solid #eee; }
+.modal__field { display: flex; flex-direction: column; gap: 6px; }
+.modal__field span { color: #555; font-size: 13px; }
+.modal__field textarea { padding: 10px; border: 1px solid #ddd; border-radius: 6px; font-family: inherit; font-size: 13px; outline: none; }
+.modal__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.modal__error { margin-top: 10px; color: #c0392b; font-size: 12px; }
+.modal__done { margin-top: 14px; color: #2c7a5b; font-size: 13px; }
 </style>
