@@ -21,7 +21,9 @@ services:
       - --collation-server=utf8mb4_general_ci
       - --default-time-zone=+08:00
     ports:
-      - "3306:3306"
+      # 宿主机端口做成变量：本机若已经有 MySQL 占着 3306，改 DTP_MYSQL_PORT 即可，
+      # 不必为了跑 compose 去停掉本地数据库
+      - "${DTP_MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
       - ./backend/src/main/resources/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
@@ -39,7 +41,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${DTP_REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -74,7 +76,7 @@ services:
       AI_MODEL: ${AI_MODEL}
       TZ: Asia/Shanghai
     ports:
-      - "8080:8080"
+      - "${DTP_BACKEND_PORT:-8080}:8080"
 
   frontend:
     build:
@@ -85,7 +87,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "5173:80"
+      - "${DTP_FRONTEND_PORT:-5173}:80"
 
 volumes:
   mysql-data:

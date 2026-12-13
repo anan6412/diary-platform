@@ -53,7 +53,12 @@ public class SecurityConfig {
             "/api/auth/login",
             "/api/auth/refresh",
             "/api/auth/username-available",
-            "/api/auth/email-available"
+            "/api/auth/email-available",
+            // WebSocket 握手必须放行到这里：浏览器的 WebSocket 构造器不允许自定义请求头，
+            // 令牌只能放在 URL 查询串里，HTTP 层拿不到 Authorization。
+            // 真正的鉴权在 WsHandshakeInterceptor 里做（签名 + 黑名单 + 令牌版本三道），
+            // 握手不通过连接就建不起来 —— 所以"放行"并不等于"匿名可用"。
+            "/ws/**"
     };
 
     /** 接口文档，仅开发期放行；上线时通过 profile 关掉 springdoc 即可失效。 */

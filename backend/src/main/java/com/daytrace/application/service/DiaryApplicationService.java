@@ -6,6 +6,7 @@ import com.daytrace.application.dto.DiaryDetailVO;
 import com.daytrace.application.dto.DiarySummaryVO;
 import com.daytrace.application.dto.TagVO;
 import com.daytrace.application.event.DiaryStatusChangedEvent;
+import com.daytrace.application.port.DiaryDetailCache;
 import com.daytrace.application.port.DiaryQueryPort;
 import com.daytrace.application.query.DiaryDetail;
 import com.daytrace.application.query.DiaryListItem;
@@ -59,6 +60,7 @@ public class DiaryApplicationService {
     private final DiaryAuditRepository auditRepository;
     private final TagRepository tagRepository;
     private final DiaryQueryPort diaryQueryPort;
+    private final DiaryDetailCache diaryDetailCache;
     private final ApplicationEventPublisher eventPublisher;
 
     /* ---------------- 写 ---------------- */
@@ -219,8 +221,15 @@ public class DiaryApplicationService {
     }
 
     private DiaryDetail requireDetail(Long diaryId) {
-        return diaryQueryPort.findDetail(diaryId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
+        // 先看缓存，未命中再回源。缓存里的是读模型，可见性判断仍然在 detail() 里按登录态重算，
+        // 所以缓存对鉴权完全透明 —— 不会出现"别人读过一次、你就能看到"的情况。
+        return diaryDetailCache.get(diaryId)
+                .orElseGet(() -> {
+                    DiaryDetail loaded = diaryQueryPort.findDetail(diaryId)
+                            .orElseThrow(() -> new BusinessException(ErrorCode.DIARY_NOT_FOUND));
+                    diaryDetailCache.put(loaded);
+                    return loaded;
+                });
     }
 
     /**

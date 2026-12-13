@@ -1,7 +1,9 @@
 package com.daytrace.infrastructure.notification;
 
+import com.daytrace.application.dto.NotificationVO;
 import com.daytrace.application.event.DiaryStatusChangedEvent;
 import com.daytrace.application.event.ReportHandledEvent;
+import com.daytrace.application.port.NotificationPusher;
 import com.daytrace.domain.model.DiaryStatus;
 import com.daytrace.domain.model.Notification;
 import com.daytrace.domain.model.NotificationType;
@@ -23,7 +25,7 @@ import java.util.Objects;
  * 业务模块（{@code DiaryAuditService}、{@code ReportHandleService}）只发事件，
  * 不知道通知表的存在 —— 这正是当初埋事件的理由。
  *
- * <p>三个刻意的选择：
+ * <p>四个刻意的选择：
  *
  * <p><b>1. {@code AFTER_COMMIT} 而不是即时。</b>审核通过的事件在事务内发出，
  * 若此刻就写通知，事务后面回滚了，作者会收到"已通过"但日记其实还在待审。
@@ -32,9 +34,13 @@ import java.util.Objects;
  * 监听器里的写操作必须自己开一个事务，否则每条 insert 单独自动提交，
  * 一次批量审核会打出 N 次提交。
  *
- * <p><b>3. 异常只记日志，不往外抛。</b>通知是业务的副产品，它失败不该让
+ * <p><b>3. 先落库，再推送。</b>推送放在 {@code save} 之后，且用落库返回的对象
+ * （带主键）去推 —— 前端收到推送后可能立刻点进详情，那一刻通知必须已经在库里，
+ * 否则拉列表会差一条。顺序反过来的话，网络够快就能稳定复现这个竞态。
+ *
+ * <p><b>4. 异常只记日志，不往外抛。</b>通知是业务的副产品，它失败不该让
  * "审核已经成功"这件事变成前端看到的 500。丢一条通知是可接受的降级，
- * 丢一条审核结论不是。
+ * 丢一条审核结论不是。推送失败同理，且推送本身就是可丢的。
  */
 @Slf4j
 @Component
@@ -42,6 +48,7 @@ import java.util.Objects;
 public class NotificationEventListener {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationPusher notificationPusher;
 
     /**
      * 日记状态变更 → 通知作者。
@@ -69,9 +76,10 @@ public class NotificationEventListener {
                 default -> "你的日记状态有更新";
             };
             String content = buildDiaryContent(type, event.remark());
-            notificationRepository.save(Notification.create(
+            Notification saved = notificationRepository.save(Notification.create(
                     event.authorId(), type, title, content,
                     "/diaries/" + event.diaryId(), "DIARY", event.diaryId()));
+            pushQuietly(event.authorId(), saved);
         } catch (RuntimeException e) {
             log.warn("生成日记状态通知失败：diaryId={}, toStatus={}", event.diaryId(), event.toStatus(), e);
         }
@@ -100,11 +108,27 @@ public class NotificationEventListener {
             if (accepted && event.diaryTookDown()) {
                 content.append(content.isEmpty() ? "" : "；").append("相关内容已下架");
             }
-            notificationRepository.save(Notification.create(
+            Notification saved = notificationRepository.save(Notification.create(
                     event.reporterId(), type, title, content.isEmpty() ? null : content.toString(),
                     "/diaries/" + event.diaryId(), "REPORT", event.reportId()));
+            pushQuietly(event.reporterId(), saved);
         } catch (RuntimeException e) {
             log.warn("生成举报处理通知失败：reportId={}, status={}", event.reportId(), event.status(), e);
+        }
+    }
+
+    /**
+     * 推送是"已经落库之后的额外动作"，它自己出任何问题都不能影响上面两件事：
+     * 通知已经在库里了，用户下次进站照样能看到。
+     */
+    private void pushQuietly(Long userId, Notification saved) {
+        if (saved == null) {
+            return;
+        }
+        try {
+            notificationPusher.push(userId, NotificationVO.of(saved));
+        } catch (RuntimeException e) {
+            log.warn("通知推送失败（已落库，不影响数据一致性）：userId={}", userId, e);
         }
     }
 

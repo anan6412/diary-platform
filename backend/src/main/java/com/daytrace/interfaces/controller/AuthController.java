@@ -12,6 +12,7 @@ import com.daytrace.application.service.AuthApplicationService;
 import com.daytrace.domain.exception.BusinessException;
 import com.daytrace.domain.exception.ErrorCode;
 import com.daytrace.interfaces.annotation.AuditLog;
+import com.daytrace.interfaces.annotation.RateLimit;
 import com.daytrace.interfaces.dto.ChangePasswordRequest;
 import com.daytrace.interfaces.dto.LoginRequest;
 import com.daytrace.interfaces.dto.R;
@@ -65,6 +66,8 @@ public class AuthController {
                     + "用户不存在与密码错误返回同一个错误码，避免用户名枚举。")
     @PostMapping("/login")
     @AuditLog(module = "认证", action = "登录")
+    @RateLimit(key = "auth:login", limit = 10, windowSeconds = 60, dimension = RateLimit.Dimension.IP,
+            message = "登录尝试过于频繁，请稍后再试")
     public R<LoginResult> login(@Valid @RequestBody LoginRequest request) {
         return R.ok(authApplicationService.login(
                 new LoginCommand(request.username(), request.password())));

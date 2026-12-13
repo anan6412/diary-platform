@@ -5,6 +5,7 @@ import com.daytrace.application.command.DiaryUpdateCommand;
 import com.daytrace.application.dto.DiaryDetailVO;
 import com.daytrace.application.dto.DiarySummaryVO;
 import com.daytrace.application.event.DiaryStatusChangedEvent;
+import com.daytrace.application.port.DiaryDetailCache;
 import com.daytrace.application.port.DiaryQueryPort;
 import com.daytrace.application.query.DiaryDetail;
 import com.daytrace.application.query.DiaryListItem;
@@ -78,6 +79,9 @@ class DiaryApplicationServiceTest {
     private DiaryQueryPort diaryQueryPort;
 
     @Mock
+    private DiaryDetailCache diaryDetailCache;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private DiaryApplicationService service;
@@ -87,7 +91,7 @@ class DiaryApplicationServiceTest {
     @BeforeEach
     void setUp() {
         service = new DiaryApplicationService(diaryRepository, diaryTagRepository, auditRepository,
-                tagRepository, diaryQueryPort, eventPublisher);
+                tagRepository, diaryQueryPort, diaryDetailCache, eventPublisher);
         author = new LoginUser(AUTHOR_ID, "alice", List.of("USER"),
                 List.of("diary:create", "diary:update:own", "diary:delete:own", "diary:submit"), "jti", 0L);
     }

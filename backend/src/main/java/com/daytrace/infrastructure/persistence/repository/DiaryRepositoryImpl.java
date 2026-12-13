@@ -1,6 +1,7 @@
 package com.daytrace.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.daytrace.application.port.DiaryDetailCache;
 import com.daytrace.domain.model.Diary;
 import com.daytrace.domain.model.DiaryStatus;
 import com.daytrace.domain.repository.DiaryRepository;
@@ -24,6 +25,17 @@ public class DiaryRepositoryImpl implements DiaryRepository {
 
     private final DiaryMapper diaryMapper;
 
+    /**
+     * 缓存失效统一放在这里，而不是散落在各个应用服务里。
+     *
+     * <p>理由：日记的所有写操作（新建、编辑、删除、提交、撤回、收回、
+     * 审核通过、驳回、下架）最终都会经过 {@link #save} 或 {@link #softDelete}。
+     * 把 evict 挂在仓储入口，新增一条状态流转时"忘了删缓存"这件事就不可能发生；
+     * 反过来，如果在每个业务方法后面补一句 evict，漏一处就是一个
+     * "已经下架但详情页还是旧内容"的安全问题，而单测几乎发现不了。
+     */
+    private final DiaryDetailCache diaryDetailCache;
+
     @Override
     public Optional<Diary> findById(Long id) {
         if (id == null) {
@@ -34,7 +46,11 @@ public class DiaryRepositoryImpl implements DiaryRepository {
 
     @Override
     public Diary save(Diary diary) {
-        return diary.getId() == null ? insert(diary) : update(diary);
+        Diary saved = diary.getId() == null ? insert(diary) : update(diary);
+        // 在返回前失效：调用方可能紧接着要读详情（新建/编辑接口就是这么做的），
+        // 那时必须读到新值，不能命中上一次的缓存
+        diaryDetailCache.evict(saved.getId());
+        return saved;
     }
 
     private Diary insert(Diary diary) {
@@ -79,6 +95,8 @@ public class DiaryRepositoryImpl implements DiaryRepository {
     public void softDelete(Long id) {
         // @TableLogic 会把它翻译成 UPDATE diary SET deleted = 1
         diaryMapper.deleteById(id);
+        // 逻辑删除后详情接口会 404，但缓存里还留着旧对象，不删就会继续被读到
+        diaryDetailCache.evict(id);
     }
 
     private static Diary toDomain(DiaryPO po) {

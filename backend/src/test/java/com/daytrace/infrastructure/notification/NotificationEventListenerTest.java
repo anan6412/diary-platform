@@ -1,7 +1,9 @@
 package com.daytrace.infrastructure.notification;
 
+import com.daytrace.application.dto.NotificationVO;
 import com.daytrace.application.event.DiaryStatusChangedEvent;
 import com.daytrace.application.event.ReportHandledEvent;
+import com.daytrace.application.port.NotificationPusher;
 import com.daytrace.domain.model.DiaryAction;
 import com.daytrace.domain.model.DiaryStatus;
 import com.daytrace.domain.model.Notification;
@@ -22,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,6 +45,9 @@ class NotificationEventListenerTest {
 
     @Mock
     private NotificationRepository notificationRepository;
+
+    @Mock
+    private NotificationPusher notificationPusher;
 
     @InjectMocks
     private NotificationEventListener listener;
@@ -200,5 +207,80 @@ class NotificationEventListenerTest {
                     3L, AUTHOR, DiaryStatus.PENDING, DiaryStatus.PUBLISHED,
                     DiaryAction.APPROVE, REVIEWER, "通过")));
         }
+
+        @Test
+        @DisplayName("推送抛异常不往外冒：通知已落库，连接好坏与审核结论无关")
+        void pushFailureSwallowed() {
+            when(notificationRepository.save(any())).thenReturn(savedNotification());
+            doThrow(new IllegalStateException("socket closed"))
+                    .when(notificationPusher).push(any(), any());
+
+            assertDoesNotThrow(() -> listener.onDiaryStatusChanged(new DiaryStatusChangedEvent(
+                    3L, AUTHOR, DiaryStatus.PENDING, DiaryStatus.PUBLISHED,
+                    DiaryAction.APPROVE, REVIEWER, "通过")));
+
+            // 推送失败不影响落库这一步
+            verify(notificationRepository).save(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("实时推送")
+    class Push {
+
+        @Test
+        @DisplayName("落库之后推给作者，推的是带主键的那条，不是待插入对象")
+        void pushesSavedNotification() {
+            when(notificationRepository.save(any())).thenReturn(savedNotification());
+
+            listener.onDiaryStatusChanged(new DiaryStatusChangedEvent(
+                    3L, AUTHOR, DiaryStatus.PENDING, DiaryStatus.PUBLISHED,
+                    DiaryAction.APPROVE, REVIEWER, "内容健康，通过"));
+
+            ArgumentCaptor<NotificationVO> captor = ArgumentCaptor.forClass(NotificationVO.class);
+            verify(notificationPusher).push(eq(AUTHOR), captor.capture());
+            assertEquals(99L, captor.getValue().id());
+            assertEquals("DIARY_APPROVED", captor.getValue().type());
+        }
+
+        @Test
+        @DisplayName("举报结论同样会推送，接收人是举报人而不是作者")
+        void pushesReportResultToReporter() {
+            when(notificationRepository.save(any())).thenReturn(savedNotification());
+
+            listener.onReportHandled(new ReportHandledEvent(
+                    8L, 9L, 5L, "ACCEPTED", REVIEWER, "举报成立", true));
+
+            verify(notificationPusher).push(eq(5L), any());
+        }
+
+        @Test
+        @DisplayName("不需要通知的事件不推送：作者自己点的提交/撤回不该惊动自己")
+        void noPushWhenNotificationNotCreated() {
+            listener.onDiaryStatusChanged(new DiaryStatusChangedEvent(
+                    3L, AUTHOR, DiaryStatus.DRAFT, DiaryStatus.PENDING,
+                    DiaryAction.SUBMIT, AUTHOR, null));
+
+            verify(notificationPusher, never()).push(any(), any());
+        }
+
+        @Test
+        @DisplayName("仓储返回空（理论上不会发生）时跳过推送，不抛 NPE")
+        void skipsPushWhenSavedIsNull() {
+            when(notificationRepository.save(any())).thenReturn(null);
+
+            assertDoesNotThrow(() -> listener.onDiaryStatusChanged(new DiaryStatusChangedEvent(
+                    3L, AUTHOR, DiaryStatus.PENDING, DiaryStatus.PUBLISHED,
+                    DiaryAction.APPROVE, REVIEWER, "通过")));
+
+            verify(notificationPusher, never()).push(any(), any());
+        }
+    }
+
+    /** 模拟"落库后拿到的带主键对象"。 */
+    private static Notification savedNotification() {
+        return Notification.restore(99L, AUTHOR, NotificationType.DIARY_APPROVED,
+                "你的日记已通过审核", "审核意见：内容健康，通过",
+                "/diaries/3", "DIARY", 3L, false, null);
     }
 }

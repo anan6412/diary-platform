@@ -8,6 +8,7 @@ import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.service.DiaryApplicationService;
 import com.daytrace.interfaces.annotation.AuditLog;
+import com.daytrace.interfaces.annotation.RateLimit;
 import com.daytrace.interfaces.dto.CreateDiaryRequest;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.UpdateDiaryRequest;
@@ -57,6 +58,8 @@ public class DiaryController {
     @PostMapping
     @PreAuthorize("hasPermission(null, 'diary:create')")
     @AuditLog(module = "日记", action = "新建日记")
+    @RateLimit(key = "diary:create", limit = 20, windowSeconds = 86400,
+            message = "今天写的日记有点多，明天再来吧")
     public R<DiaryDetailVO> create(@AuthenticationPrincipal LoginUser operator,
                                    @Valid @RequestBody CreateDiaryRequest request) {
         DiaryCreateCommand command = new DiaryCreateCommand(

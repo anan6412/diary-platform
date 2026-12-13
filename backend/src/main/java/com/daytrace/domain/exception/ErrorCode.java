@@ -76,7 +76,14 @@ public enum ErrorCode {
     ROLE_CODE_EXISTS(409, 40911, "角色编码已被占用"),
     ROLE_IN_USE(409, 40912, "该角色下仍有用户，请先调整这些用户的角色"),
     BUILT_IN_ROLE_IMMUTABLE(409, 40913, "内置角色不可删除"),
-    ROLE_ADMIN_PROTECTED(409, 40914, "超级管理员角色不可删除");
+    ROLE_ADMIN_PROTECTED(409, 40914, "超级管理员角色不可删除"),
+
+    /* ---------- 限流 ---------- */
+    /**
+     * 触发限流。用 429 而不是 403：这不是"你没有权限"，而是"你有权限但现在太频繁"，
+     * 带上 {@code Retry-After} 前端才知道该等多久。
+     */
+    RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试");
 
     private final int httpStatus;
     private final int code;

@@ -5,6 +5,7 @@ import com.daytrace.application.query.LoginUser;
 import com.daytrace.application.query.PageResult;
 import com.daytrace.application.service.ReportApplicationService;
 import com.daytrace.interfaces.annotation.AuditLog;
+import com.daytrace.interfaces.annotation.RateLimit;
 import com.daytrace.interfaces.dto.R;
 import com.daytrace.interfaces.dto.SubmitReportRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -51,6 +52,8 @@ public class ReportController {
     @PostMapping
     @PreAuthorize("hasPermission(null, 'report:create')")
     @AuditLog(module = "举报", action = "提交举报")
+    @RateLimit(key = "report:create", limit = 10, windowSeconds = 86400,
+            message = "今天提交的举报有点多，明天再来吧")
     public R<ReportVO> file(@AuthenticationPrincipal LoginUser operator,
                             @Valid @RequestBody SubmitReportRequest request) {
         return R.ok(reportApplicationService.file(operator, request.diaryId(), request.reason()));

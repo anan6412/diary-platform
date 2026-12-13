@@ -1,8 +1,10 @@
 # 日迹 Diary Platform
 
-> 面向个人记录与轻社区分享的日记平台，支持 AI 辅助整理、公开内容审核与举报治理。
+> 面向个人记录与轻社区分享的日记平台：写作、公开审核、举报治理、实时通知与 RBAC 权限体系。
 
-个人日记 + 轻社区分享。用户记录日常并决定是否公开；公开内容经审核员审核后进入社区流，违规内容可被举报并能被及时下架；平台借助国产大模型为日记自动生成摘要、情绪标签与标签推荐。
+个人日记 + 轻社区分享。用户记录日常并决定是否公开；公开内容经审核员审核后进入社区流，审核与举报的结论通过 WebSocket 实时推到作者/举报人端，不刷新页面就能看到；违规内容可被举报，判定成立时联动下架并留痕；四种角色用 24 个细粒度权限码分工，所有写操作进审计日志。
+
+> AI 摘要 / 情绪标签 / 自然语言搜索是本项目的**扩展方向**，本期未实现：`ai_call_log` 表与 `ai:summary` 权限码已就位，`infrastructure/ai/` 留了包，接口与调用链没做。功能清单与「附加分申请」的未做项里都如实标注了这一点。
 
 ## 目标用户
 
@@ -58,10 +60,11 @@ flowchart LR
     end
 
     DB[("MySQL 8.0<br/>diary_platform · 14 张表")]
-    REDIS[("Redis<br/>令牌黑名单 / 令牌版本缓存")]
+    REDIS[("Redis<br/>令牌黑名单 · 令牌版本 · 详情缓存<br/>滑动窗口限流")]
     AI["DeepSeek API<br/>（AI 模块预留，当前未启用）"]
 
     V -->|"HTTP / JSON<br/>Authorization: Bearer ..."| SEC
+    V <-->|"WebSocket /ws/notify<br/>?token=... 握手鉴权<br/>审核 · 举报结果推送"| INFRA
     INFRA --> DB
     INFRA --> REDIS
     APP -.->|"AI 调用（预留）"| AI
@@ -284,6 +287,8 @@ erDiagram
 
 **已落地但清单里不显眼的四条**：禁用账号或改角色会立刻让该用户所有令牌失效（`tokenVersion` + Redis 黑名单）；举报处理与日记下架都会留下操作人角色快照，事后可追；所有写操作都有审计记录，**被拒的越权尝试也记**，密码与令牌在入库前已完成脱敏；公告的「置顶 ⇒ 前台可见」由领域对象自己维护——下线时自动收回置顶位，已下线公告不允许置顶。
 
+**另有两条是"看不见但一直在跑"的**：审核与举报的结论通过 `/ws/notify` 实时推到当事人（作者开着页面就不必轮询）；登录、新建日记、提交举报都挂了 Redis 滑动窗口限流，超限返回 `429 / 42901`。
+
 ## 接口文档
 
 启动后访问 `http://localhost:8080/swagger-ui.html`。
@@ -304,6 +309,7 @@ erDiagram
 | GET | `/api/auth/email-available` | 邮箱是否可用 | 否 |
 | PUT | `/api/auth/profile` | 自助改昵称与邮箱，返回最新用户信息；不影响已签发令牌 | 是 |
 | PUT | `/api/auth/password` | 自助修改密码，需原密码；改完当前令牌立即失效 | 是 |
+| WS | `/ws/notify?token={accessToken}` | 站内通知实时推送。握手时校验签名 + 黑名单 + `tokenVersion`，不通过则 401 且不建连接；客户端可发 `ping`，服务端回 `pong` | 令牌在查询串 |
 
 后台管理（细粒度权限，注解写在方法上）：
 
@@ -523,6 +529,29 @@ docker compose up -d --build
 
 包含 MySQL + Redis + 后端 + 前端四个服务，MySQL 首次启动自动执行建表与种子脚本。
 
+启动后：前端 http://localhost:5173（nginx 反代 `/api` 与 `/ws` 到后端）、后端 http://localhost:8080/swagger-ui.html。
+
+**宿主机端口可改**，本机已有 MySQL 占着 3306 时不必停它：
+
+```bash
+DTP_MYSQL_PORT=13306 DTP_REDIS_PORT=16379 \
+DTP_BACKEND_PORT=18080 DTP_FRONTEND_PORT=15173 \
+docker compose up -d --build
+```
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DTP_MYSQL_PORT` | 3306 | MySQL 映射到宿主机的端口 |
+| `DTP_REDIS_PORT` | 6379 | Redis 映射端口 |
+| `DTP_BACKEND_PORT` | 8080 | 后端映射端口 |
+| `DTP_FRONTEND_PORT` | 5173 | 前端（nginx 80）映射端口 |
+
+> **如实说明**：本机 Docker Desktop 引擎未启动（`docker desktop start` 被安全策略拦下），
+> 所以这套 compose 只做到 —— `docker compose config` 校验通过、`backend/Dockerfile` 与
+> `frontend/Dockerfile` 里的构建命令（`mvn clean package`、`npm ci && npm run build`）在宿主上
+> 各自跑通、`frontend/nginx.conf` 的 `/api` 与 `/ws` 反代配置就位 —— **容器没真正起来过**。
+> 因此附加分里不申请「公网部署」这 0.5 分。
+
 
 ## 演示账号
 
@@ -549,7 +578,7 @@ mvn test
 （本机默认 `JAVA_HOME` 可能已经是 21 或 26，Mockito 在 26 上会直接报
 `Could not modify all classes`，脚本替你绕开这个坑）。
 
-当前 **394 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
+当前 **444 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 18 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -591,25 +620,51 @@ mvn test
 
 ![JaCoCo 覆盖率总览](docs/images/coverage.png)
 
-实测数字（2026-12-09，394 个用例）：
+实测数字（2026-12-13，444 个用例）：
 
 | 范围 | 行覆盖 | 说明 |
 |---|---|---|
-| **Application Service 层** | **96.4%**（596/618） | 任务书要求 ≥60%；14 个服务中 10 个 100%，最低的 `AnnouncementService` 也在 85% 以上 |
-| **Domain 层** | **97.6%**（439/450） | 聚合根、状态机、值对象 |
-| Application 其余（DTO / query / command） | 90.8%（157/173） | 查询对象的参数解析与规范化 |
+| **Application Service 层** | **96.5%**（600/622） | 任务书要求 ≥60%；14 个服务类里 6 个 100%，最低的 `AnnouncementService` 70.7%（未覆盖的是下线/重新发布时的置顶回收分支） |
+| **Domain 层** | **97.6%**（440/451） | 聚合根、状态机、值对象 |
+| Application 其余（DTO / query / command / port） | 91.6%（153/167） | 查询对象的参数解析与规范化 |
 | 审计切面与脱敏 | 89.2%（99/111） | 未覆盖的全部是异常降级分支 |
-| Interfaces 层 | 34.9%（59/169） | 六个 Controller 的 HTTP 契约已测；公告与统计只有端到端冒烟覆盖 |
-| Infrastructure 其余 | 13.2%（144/1094） | 主要是 PO 的 Lombok 读写方法与 Mapper 声明，需要集成测试才能覆盖 |
-| **整体** | **57.1%**（1494/2618） | 被 infra 样板代码拉低；真正写业务的两层（Service + Domain）都在 96% 以上 |
+| Interfaces 层 | 36.0%（62/172） | 七个 Controller 的 HTTP 契约已测；这次新增的限流注解走 AOP，standalone MockMvc 不加载切面，所以靠接口实测覆盖 |
+| Infrastructure 其余 | 23.0%（302/1313） | 主要是 PO 的 Lombok 读写方法与 Mapper 声明，需要集成测试才能覆盖；WebSocket 的会话注册表与缓存、限流已全部单测 |
+| **整体** | **58.3%**（1660/2845） | 被 infra 样板代码拉低；真正写业务的两层（Service + Domain）都在 96% 以上 |
+
+新增测试类（本轮补 WebSocket / 缓存 / 限流）：
+
+| 测试类 | 用例数 | 覆盖内容 |
+|---|---|---|
+| `WsSessionRegistryTest` | 12 | 一人多连接、推送给该用户全部连接且不串到别人、关闭连接懒清理、单条发送失败不影响其他连接、重复关闭幂等 |
+| `WsHandshakeInterceptorTest` | 8 | 合法令牌放行、缺令牌/格式错/刷新令牌/黑名单/版本落后/用户已删六种拒绝、`Authorization` 头兜底 |
+| `WebSocketNotificationPusherTest` | 4 | `event` 信封格式、离线不推、空参数不抛、序列化失败不外抛 |
+| `RedisDiaryDetailCacheTest` | 10 | JSON 往返（含 `LocalDate`/标签）、TTL、坏数据自愈删除、读写故障降级、失效幂等 |
+| `RateLimitServiceTest` | 11 | 额度内放行/到额拒绝、先裁剪再计数、维度隔离、`limit<=0` 关闭、Redis 故障 fail-open、同毫秒成员不冲突 |
 
 ![Service 层覆盖率明细](docs/images/coverage-service.png)
 
 > 未覆盖的 Service 代码主要是 `switch` 的 `default` 防御分支（作者侧收到审核动作、审核侧收到作者动作），从公开接口不可达。
 
+### 端到端验证（真实端口 + 真实 MySQL + 真实 Redis）
+
+WebSocket、限流、缓存这三样单元测试覆盖不到"装配起来能不能跑"，所以另有两个脚本对着 8080 真跑一遍：
+
+| 脚本 | 验的东西 | 结果 |
+|---|---|---|
+| `scripts/e2e-ws.mjs` | 作者连 WS → 审核员审核通过 → 作者端收到推送；顺手验 `ping/pong` 与伪造令牌被拒 | **10 项全过**：握手通过、pong 正常、收到 `{"event":"notification","data":{"title":"你的日记已通过审核"}}`、`token=garbage` 无法建连 |
+| `scripts/e2e-limit.mjs` | 连续建日记直到触发限流；读详情后检查缓存键与 TTL；编辑后确认缓存被清 | **6 项全过**：第 21 次返回 `429 / 42901`，`diary:detail:<id>` TTL=120，编辑后键被删除，测试数据已回滚 |
+
+跑法（需要后端 8080 + MySQL + Redis 都在）：
+
+```bash
+node scripts/e2e-ws.mjs
+node scripts/e2e-limit.mjs
+```
+
 ## 附加分申请
 
-对照任务书第六节，以下三项按"做完整"的标准申请，其余项（WebSocket、外部系统对接、AI 集成、无障碍）未做或只做了预留，如实说明。
+对照任务书第六节，以下五项按"做完整"的标准申请。AI 集成与无障碍访问未做，原因写在最后的「未做项如实说明」里。
 
 ### 1. 架构升级：DDD 分层 + 六边形（端口与适配器）— 申请 +2
 
@@ -618,9 +673,39 @@ mvn test
 - **如何验证**：`domain` 包里搜不到任何 `org.springframework` 或 `com.baomidou` 的 import；`DiaryStateMachineTest`、`DiaryTest` 等 100+ 用例不启动 Spring、不连数据库即可跑完。
 - **架构图**：见上文「系统架构」两张图。
 
-### 2. 安全增强 — 申请 +1
+### 2. WebSocket 实时更新 — 申请 +2
 
-四项全部落地，不是只做一项：
+审核通过 / 驳回 / 下架、举报成立 / 不成立，五类结果都会在事务提交后推给当事人，前端不刷新页面即可看到。
+
+- **做了什么**：原生 `WebSocketHandler`（不引 STOMP），端点 `/ws/notify`；握手阶段做完令牌三道校验；一个用户多标签页/多设备各占一条连接，事件线程推送时逐条发送。
+- **代码位置**：`infrastructure/websocket/`（`WebSocketConfig`、`WsHandshakeInterceptor`、`NotificationWebSocketHandler`、`WsSessionRegistry`、`WebSocketNotificationPusher`）+ `application/port/NotificationPusher` 端口；触发点在 `infrastructure/notification/NotificationEventListener`——**先落库、再推送**，前端收到推送后点进详情一定能查到这条通知。
+- **如何验证**：作者连 `ws://localhost:8080/ws/notify?token=<accessToken>`，审核员审核通过，作者端 100ms 内收到
+  `{"event":"notification","data":{"type":"DIARY_APPROVED","title":"你的日记已通过审核",...}}`。
+  实测脚本见「测试」章节的端到端说明（10 项全过，含伪造令牌被拒）。
+- **几个刻意的取舍**：
+  - **令牌只能走查询串**。浏览器的 `WebSocket` 构造器不允许自定义请求头，`Authorization` 头带不上去；因此 `SecurityConfig` 里 `/ws/**` 是 permitAll——放行到握手，真正的拒绝在 `WsHandshakeInterceptor` 里，且与 HTTP 侧同样校验黑名单与 `tokenVersion`，不会出现"HTTP 401 但连接还活着"的漏洞。
+  - **不做订阅协议**。推送目标由握手令牌决定，客户端发任何消息都不能改变自己收谁的通知，少一个越权面。
+  - **`ConcurrentWebSocketSessionDecorator` 包一层**。推送来自事件线程，同一会话可能并发写，原生 `WebSocketSession` 不保证线程安全，并发写会把帧写坏。
+
+### 3. 高级中间件（Redis）— 申请 +0.5
+
+Redis 在项目里承担四个职责中的三个，第四个（图形验证码）未做，如实标注：
+
+| # | 用途 | 实现位置 | 说明 |
+|---|---|---|---|
+| ① | 令牌黑名单 | `infrastructure/security/TokenBlacklist` | 登出把 `jti` 写入，TTL = 令牌剩余有效期；命中即 401 |
+| ② | 日记详情缓存 + 失效策略 | `infrastructure/cache/RedisDiaryDetailCache` | 缓存 `DiaryDetail` 读模型（不是 HTTP 响应，避免按用户串味），TTL 2 分钟；**所有失效统一挂在 `DiaryRepositoryImpl` 的 `save`/`softDelete`**，新增状态流转时不会漏删 |
+| ③ | 滑动窗口限流 | `infrastructure/cache/RateLimitService` + `RateLimitAspect` + `@RateLimit` | ZSET 按时间戳裁剪计数，比"INCR+EXPIRE"的固定窗口准（后者在窗口交界处会放过两倍流量）；已用于登录（10 次/分/IP）、新建日记（20 次/天/人）、提交举报（10 次/天/人） |
+| ④ | 图形验证码 | — | **未做**。登录失败锁定已能挡住在线爆破，验证码的边际收益低，本期没排期 |
+
+另有一处用法不算附加分但同样走 Redis：`TokenVersionCache`，把"令牌版本号"缓存 5 分钟，鉴权路径上省一次主键查询，写操作后主动 evict。
+
+- **如何验证**：`RedisDiaryDetailCacheTest`、`RateLimitServiceTest`（21 个用例）；接口层面用 `redis-cli keys 'daytrace:rate:*'` 能看到计数键、`ttl diary:detail:<id>` 返回 120。
+- **降级取舍**：四个用途在 Redis 故障时**全部 fail-open**（黑名单按未拉黑、缓存按未命中、限流按放行），理由是缓存型依赖挂掉应该表现为"变慢/失去防护"，而不是"全站写不了"。答辩若问"Redis 挂了怎么办"，答案就在这三个类的 catch 分支里。
+
+### 4. 安全增强 — 申请 +1
+
+五项全落地，不是只做一项：
 
 | 能力 | 实现位置 | 验证方式 |
 |---|---|---|
@@ -628,23 +713,25 @@ mvn test
 | 登录失败锁定 | `User#onLoginFailure`、`LoginAttemptRecorder` | 连续失败达阈值后锁定 15 分钟，锁定判断发生在验密码之前，避免响应时间泄露密码正确性 |
 | 操作审计日志 | `@AuditLog` + `OperationLogAspect`（AOP，`HIGHEST_PRECEDENCE + 100`） | **失败的越权尝试也会留痕**；密码与令牌入库前已脱敏；审计写入失败不影响业务返回值 |
 | 数据级权限 | `DaytracePermissionEvaluator` + Service 内 `assertOwnedBy` | alice 改 bob 的日记返回 403；把 URL 里的 ID 换成别人的同样被拦 |
+| 接口限流 | `@RateLimit` + Redis 滑动窗口 | 连续建第 21 篇日记返回 `429 / 42901`，提示语由注解给出 |
 
 另有：登出把 jti 加入 Redis 黑名单（旧令牌立即 401）、改密/禁用/改角色递增 `tokenVersion` 让全部会话失效、参数化查询（无 SQL 拼接）。
 
-### 3. 自动化测试进阶：CI 自动运行测试 — 申请 +0.5
+### 5. 自动化测试进阶：CI 自动运行测试 — 申请 +0.5
 
 - **做了什么**：`.github/workflows/backend-ci.yml`，push 与 PR 到 `main` 时自动跑 `mvn test jacoco:report`，并把覆盖率与 surefire 报告作为 artifact 上传。
-- **如何验证**：GitHub 仓库 Actions 页签下的 `backend-ci` 运行记录。
-- **附带说明**：测试全部是纯单元测试（Mockito + MockMvc），不依赖 MySQL/Redis，所以 CI 里不需要起任何服务容器。
+- **如何验证**：GitHub 仓库 Actions 页签下的 `backend-ci` 运行记录（已跑通，两次 success）。
+- **附带说明**：测试全部是纯单元测试（Mockito + MockMvc），不依赖 MySQL/Redis，所以 CI 里不需要起任何服务容器。本地等价命令是 `scripts/ci-local.bat`。
 
-### 未做项的如实说明
+### 未做项如实说明
 
 | 附加项 | 状态 |
 |---|---|
-| WebSocket 实时更新 | 未做。通知走 REST + 前端轮询，站内信已落库；`DiaryStatusChangedEvent` / `ReportHandledEvent` 事件已埋好，后续加一个监听器即可推送 |
-| 对接外部系统 | 未做（无二维码、邮件、支付、对象存储） |
-| AI 集成 | 数据表 `ai_call_log`、权限码 `ai:summary` 已预留，接口未实现 |
-| 无障碍访问 | 未做（前端由组员负责，未做专项适配） |
+| AI 集成 | **未做**。数据表 `ai_call_log`、权限码 `ai:summary`、`infrastructure/ai/` 包已预留，接口与调用链未实现 |
+| 图形验证码 | **未做**（见上表 ④） |
+| 对接外部系统 | **未做**（无二维码、邮件、支付、对象存储） |
+| 公网部署 | **做了但未实跑验证**：`docker-compose.yml` 四服务 + 两个 Dockerfile 齐备，`docker compose config` 校验通过、前后端构建命令本地跑通；本机 Docker Desktop 引擎未启动，容器没起来过，故只按"部分完成"算，不申请这 0.5 |
+| 无障碍访问 | **未做**（前端由组员负责，未做专项适配） |
 
 
 ## 第三方代码声明

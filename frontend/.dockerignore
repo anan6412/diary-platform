@@ -1,0 +1,8 @@
+# Docker 里用 node_modules / dist 会覆盖容器内自己构建的版本，
+# 而且体积巨大、平台架构还可能不匹配（宿主是 Windows/macOS，容器是 linux）
+node_modules
+dist
+.git
+design
+design-ref
+npm-debug.log*
