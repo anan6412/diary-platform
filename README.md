@@ -544,6 +544,11 @@ cd backend
 mvn test
 ```
 
+也可以在仓库根目录双击 / 执行 `scripts/ci-local.bat`，它会把 JDK 锁到 17 再跑
+`mvn -B -ntp test jacoco:report`，与 `.github/workflows/backend-ci.yml` 完全一致
+（本机默认 `JAVA_HOME` 可能已经是 21 或 26，Mockito 在 26 上会直接报
+`Could not modify all classes`，脚本替你绕开这个坑）。
+
 当前 **394 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 15 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
