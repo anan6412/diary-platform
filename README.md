@@ -561,9 +561,9 @@ docker compose up -d --build
 > 本机验证用的是上面那组非默认端口（13306 / 16379 / 18080 / 15173），因为宿主上已有 MySQL（3306）、
 > 后端（8080）与 Redis（6379）在跑。干净机器上按默认端口 `docker compose up -d --build` 即可。
 >
-> 一处需说明：当前 `main` 的 `frontend/src` 仍是脚手架占位页，完整前端在待合并的 `feat/frontend` 分支。
-> 上面的链路验证用的是 `main`；另用该分支源码构建镜像实测过一遍，登录页与审核队列均正常，
-> 因此合并后无需改动任何 Docker 配置。
+> 前端为 `feat/frontend` 分支合并后的完整实现（PR #2，7ba3fe0），10 个页面全部在镜像内：
+>
+> ![docker compose 启动后的登录页](docs/images/docker-compose.png)
 
 
 ## 演示账号
