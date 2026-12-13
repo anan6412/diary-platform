@@ -14,3 +14,5 @@ export const fetchProfile = () => request.get('/auth/me')
 export const fetchPermissions = () => request.get('/auth/me/permissions')
 export const checkUsername = (username) => request.get('/auth/username-available', { params: { username } })
 export const checkEmail = (email) => request.get('/auth/email-available', { params: { email } })
+// 改密成功后后端会拉黑当前 jti 并递增 tokenVersion，旧令牌立刻失效。
+export const changePassword = (data) => request.put('/auth/password', data)
