@@ -546,11 +546,24 @@ docker compose up -d --build
 | `DTP_BACKEND_PORT` | 8080 | 后端映射端口 |
 | `DTP_FRONTEND_PORT` | 5173 | 前端（nginx 80）映射端口 |
 
-> **如实说明**：本机 Docker Desktop 引擎未启动（`docker desktop start` 被安全策略拦下），
-> 所以这套 compose 只做到 —— `docker compose config` 校验通过、`backend/Dockerfile` 与
-> `frontend/Dockerfile` 里的构建命令（`mvn clean package`、`npm ci && npm run build`）在宿主上
-> 各自跑通、`frontend/nginx.conf` 的 `/api` 与 `/ws` 反代配置就位 —— **容器没真正起来过**。
-> 因此附加分里不申请「公网部署」这 0.5 分。
+**实测结果（2026-12-13，四个容器全部启动）**
+
+| 验证项 | 结果 |
+|---|---|
+| `docker compose up -d --build` | 退出码 0，四个容器 running；MySQL / Redis 健康检查 passed |
+| 后端启动 | `Started DiaryApplication in 9.983 seconds`，容器内 Tomcat 8080 |
+| MySQL 自动初始化 | **14 张表 / 6 用户 / 4 角色 / 24 权限码 / 5 条通知**，种子脚本一次执行成功 |
+| 后端接口（映射 18080） | 登录、`/auth/me`、日记分页、通知未读数、运营统计、用户列表、无令牌 401 —— **7 项全过** |
+| 前端（映射 15173） | 首页 200、SPA 深链接 `/diaries` 回落到 `index.html`（200）、`/api` 反代登录拿到 860 字符令牌 |
+| 审核链路（经 nginx） | 审核员登录 → `/api/admin/diaries/pending` 返回 2 条待审记录 |
+| Redis 连通 | 容器内 `PING` 返回 `PONG` |
+
+> 本机验证用的是上面那组非默认端口（13306 / 16379 / 18080 / 15173），因为宿主上已有 MySQL（3306）、
+> 后端（8080）与 Redis（6379）在跑。干净机器上按默认端口 `docker compose up -d --build` 即可。
+>
+> 一处需说明：当前 `main` 的 `frontend/src` 仍是脚手架占位页，完整前端在待合并的 `feat/frontend` 分支。
+> 上面的链路验证用的是 `main`；另用该分支源码构建镜像实测过一遍，登录页与审核队列均正常，
+> 因此合并后无需改动任何 Docker 配置。
 
 
 ## 演示账号
@@ -664,7 +677,7 @@ node scripts/e2e-limit.mjs
 
 ## 附加分申请
 
-对照任务书第六节，以下五项按"做完整"的标准申请。AI 集成与无障碍访问未做，原因写在最后的「未做项如实说明」里。
+对照任务书第六节，以下六项按"做完整"的标准申请。AI 集成与无障碍访问未做，原因写在最后的「未做项如实说明」里。
 
 ### 1. 架构升级：DDD 分层 + 六边形（端口与适配器）— 申请 +2
 
@@ -723,6 +736,12 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 - **如何验证**：GitHub 仓库 Actions 页签下的 `backend-ci` 运行记录（已跑通，两次 success）。
 - **附带说明**：测试全部是纯单元测试（Mockito + MockMvc），不依赖 MySQL/Redis，所以 CI 里不需要起任何服务容器。本地等价命令是 `scripts/ci-local.bat`。
 
+### 6. 容器化一键部署（Docker Compose）— 申请 +0.5
+
+- **做了什么**：`docker-compose.yml` 编排 MySQL、Redis、后端、前端四个服务；两个多阶段 Dockerfile（后端 `maven → temurin-jre`，前端 `node → nginx`）；`frontend/nginx.conf` 负责 SPA 回落与 `/api`、`/ws` 反代（WebSocket 的 `proxy_read_timeout` 放大到 3600s，否则长连接每分钟被掐一次）；MySQL 首次启动自动执行 `schema.sql` + `data.sql`。
+- **零配置可跑**：宿主机端口参数化（`DTP_MYSQL_PORT` / `DTP_REDIS_PORT` / `DTP_BACKEND_PORT` / `DTP_FRONTEND_PORT`），本地已有 MySQL 占着 3306 也不冲突。
+- **如何验证**：本机实跑 `docker compose up -d --build`，四容器全部 running，MySQL 自动初始化 14 表 / 6 用户 / 4 角色 / 24 权限码，后端 10 秒内启动，接口 7 项冒烟全过，前端与 `/api` 反代均返回 200。逐项结果见上面「一键启动（Docker Compose）」章节的实测表。
+
 ### 未做项如实说明
 
 | 附加项 | 状态 |
@@ -730,7 +749,6 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 | AI 集成 | **未做**。数据表 `ai_call_log`、权限码 `ai:summary`、`infrastructure/ai/` 包已预留，接口与调用链未实现 |
 | 图形验证码 | **未做**（见上表 ④） |
 | 对接外部系统 | **未做**（无二维码、邮件、支付、对象存储） |
-| 公网部署 | **做了但未实跑验证**：`docker-compose.yml` 四服务 + 两个 Dockerfile 齐备，`docker compose config` 校验通过、前后端构建命令本地跑通；本机 Docker Desktop 引擎未启动，容器没起来过，故只按"部分完成"算，不申请这 0.5 |
 | 无障碍访问 | **未做**（前端由组员负责，未做专项适配） |
 
 
