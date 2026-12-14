@@ -35,7 +35,7 @@
 | 接口文档 | SpringDoc OpenAPI | 2.3.0 |
 | 测试 | JUnit 5 + Mockito + JaCoCo | 0.8.11 |
 | 前端 | Vue 3 + Vite + Element Plus | — |
-| AI | DeepSeek `deepseek-chat`（OpenAI 兼容） | — |
+| AI | 通义千问 `qwen3.7-plus`（DashScope OpenAI 兼容模式） | — |
 
 ## 系统架构
 
@@ -61,13 +61,13 @@ flowchart LR
 
     DB[("MySQL 8.0<br/>diary_platform · 14 张表")]
     REDIS[("Redis<br/>令牌黑名单 · 令牌版本 · 详情缓存<br/>滑动窗口限流")]
-    AI["DeepSeek API<br/>（AI 模块预留，当前未启用）"]
+    AI["通义千问 API<br/>DashScope OpenAI 兼容模式"]
 
     V -->|"HTTP / JSON<br/>Authorization: Bearer ..."| SEC
     V <-->|"WebSocket /ws/notify<br/>?token=... 握手鉴权<br/>审核 · 举报结果推送"| INFRA
     INFRA --> DB
     INFRA --> REDIS
-    APP -.->|"AI 调用（预留）"| AI
+    APP -.->|"AI 调用：摘要 / 标签 / 情绪"| AI
 ```
 
 ### 后端分层图（DDD 四层 + 依赖倒置）
@@ -488,6 +488,19 @@ cp application-local.yml.example application-local.yml
 ```
 
 `application-local.yml` 已在 `.gitignore` 中，不会被提交。
+
+AI 能力额外需要环境变量（不要写进仓库里的配置文件）：
+
+```bash
+# macOS / Linux
+export DASHSCOPE_API_KEY=你的阿里云百炼APIKey
+# Windows PowerShell
+$env:DASHSCOPE_API_KEY="你的阿里云百炼APIKey"
+```
+
+未配置 Key 时，AI 接口明确返回 `503 AI 服务暂时不可用`，不会用本地规则伪装成大模型结果。
+
+默认模型 `qwen3.7-plus` 属于百炼新人免费额度覆盖模型（华北2北京地域，100 万 Token / 90 天）；`qwen-plus` 目前已无新人免费额度，不建议改回。
 
 **3. 启动 Redis**
 
