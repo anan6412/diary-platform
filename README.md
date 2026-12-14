@@ -280,7 +280,7 @@ erDiagram
 | 角色 | 已实现 |
 |---|---|
 | 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
-| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果） |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要/推荐标签/分析情绪 |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
 | 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库增删改、平台数据看板（`stats:view`） |
 | 管理员 `ADMIN` | 用户管理（增删改查、禁用/解锁、分配角色）、角色管理（增删改查、授权，改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
@@ -427,6 +427,16 @@ erDiagram
 通知**没有 POST**：它只能由系统生成，前端无法伪造一条"你中奖了"。"审核通过/驳回/下架"由日记服务发出 `DiaryStatusChangedEvent`，"举报成立/驳回"由举报服务发出 `ReportHandledEvent`，`NotificationEventListener` 以 `@TransactionalEventListener(AFTER_COMMIT)` 订阅 —— 事务回滚了就不会有通知，通知写失败也不会让已经成功的审核变成 500。
 
 三个刻意的取舍：**标他人的通知与标不存在的通知返回同一个 40410**（否则拿 ID 递增就能试探出平台今天产生了多少条通知）；**标已读不写操作审计**（不改任何业务数据、量又大，记进去只会淹没真正的写操作）；**通知不随业务对象删除**（日记被作者删了通知仍在，点进去 404 —— 它记录的是"当时发生过这件事"）。
+
+AI 能力（四个角色都有 `ai:summary`，但只能处理本人日记）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/ai/summary/{diaryId}` | 生成日记摘要（≤80 字） | `ai:summary` + 归属本人 |
+| POST | `/api/ai/tags/{diaryId}` | 推荐 3~5 个中文标签，返回结构化 `tags` | `ai:summary` + 归属本人 |
+| POST | `/api/ai/mood/{diaryId}` | 判断日记主要情绪并给出依据 | `ai:summary` + 归属本人 |
+
+返回体含 `provider` / `model` / `degraded`：未配 `AI_API_KEY` 时走本地规则（`degraded=true`），配了则调真实模型（默认 DeepSeek，OpenAI 兼容协议）。改别人的 diaryId 返回 `403 / 40302`，且不会把正文送出系统。每次调用落 `ai_call_log`。
 
 ### 日记状态流转
 
@@ -677,7 +687,7 @@ node scripts/e2e-limit.mjs
 
 ## 附加分申请
 
-对照任务书第六节，以下六项按"做完整"的标准申请。AI 集成与无障碍访问未做，原因写在最后的「未做项如实说明」里。
+对照任务书第六节，以下七项按"做完整"的标准申请。图形验证码、对接外部系统、无障碍访问未做，原因写在最后的「未做项如实说明」里。
 
 ### 1. 架构升级：DDD 分层 + 六边形（端口与适配器）— 申请 +2
 
@@ -742,11 +752,19 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 - **零配置可跑**：宿主机端口参数化（`DTP_MYSQL_PORT` / `DTP_REDIS_PORT` / `DTP_BACKEND_PORT` / `DTP_FRONTEND_PORT`），本地已有 MySQL 占着 3306 也不冲突。
 - **如何验证**：本机实跑 `docker compose up -d --build`，四容器全部 running，MySQL 自动初始化 14 表 / 6 用户 / 4 角色 / 24 权限码，后端 10 秒内启动，接口 7 项冒烟全过，前端与 `/api` 反代均返回 200。逐项结果见上面「一键启动（Docker Compose）」章节的实测表。
 
+### 7. AI 集成 — 申请 +0.5
+
+作用于用户自己日记的 AI 能力：日记摘要、标签推荐、情绪分析，调用全部经后端。
+
+- **做了什么**：三个接口 `POST /api/ai/{summary,tags,mood}/{diaryId}`，能力码 `ai:summary`（4 角色都有）+ **数据归属校验**（只能处理本人日记，越权返回 403，绝不把别人的正文送进模型）；每次调用落 `ai_call_log`，记场景、模型、token 数、耗时、成败。大模型走 OpenAI 兼容协议（`RestClient`，零新依赖），**未配 `AI_API_KEY` 时自动降级到本地确定性规则**并把 `degraded=true` 如实返回前端，答辩现场无需 Key 也能演示完整链路。
+- **代码位置**：领域 `domain/model/AiScene.java`；编排 `application/service/AiApplicationService.java` + `application/port/{AiProvider,AiCallLogPort}`；适配器 `infrastructure/ai/`（`DeepSeekAiProvider`、`LocalRuleAiProvider`、`FallbackAiProvider`、`AiProperties`）+ `infrastructure/persistence/repository/AiCallLogWriterImpl`；接口 `interfaces/controller/AiController.java`。
+- **如何验证**：`AI_API_KEY` 留空时调任一接口，`data.provider=local-fallback` 且 `data.degraded=true`；用 alice 的令牌请求 bob 的日记 ID 返回 `403 / 40302`，且 `ai_call_log` 不产生记录；`AiApplicationServiceTest`（7 例）+ `AiControllerTest`（3 例）+ `LocalRuleAiProviderTest`（5 例）共 15 例覆盖成功/降级/越权/空正文/失败审计。
+- **权限与审计设计**：能力级放行（每个用户都能用 AI）+ 数据级收紧（只处理自己的数据）两道防线；AI 消耗成本，写操作额外标注 `@AuditLog` 与 `@RateLimit`（60 次/时/人），防止刷接口。
+
 ### 未做项如实说明
 
 | 附加项 | 状态 |
 |---|---|
-| AI 集成 | **未做**。数据表 `ai_call_log`、权限码 `ai:summary`、`infrastructure/ai/` 包已预留，接口与调用链未实现 |
 | 图形验证码 | **未做**（见上表 ④） |
 | 对接外部系统 | **未做**（无二维码、邮件、支付、对象存储） |
 | 无障碍访问 | **未做**（前端由组员负责，未做专项适配） |
