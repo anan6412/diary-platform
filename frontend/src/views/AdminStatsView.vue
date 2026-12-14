@@ -106,7 +106,8 @@ import { fetchStatsOverview } from '@/api/admin'
 const dayOptions = [7, 14, 30]
 const days = ref(7)
 const data = ref(null)
-const loading = ref(false)
+// 初始即为加载中：data 首帧还是 null，若 loading 为 false 会走 v-else 分支读 data.diaryTotal 报错
+const loading = ref(true)
 const error = ref('')
 
 // SVG 画布参数（不依赖任何图表库）
