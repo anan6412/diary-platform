@@ -83,7 +83,13 @@ public enum ErrorCode {
      * 触发限流。用 429 而不是 403：这不是"你没有权限"，而是"你有权限但现在太频繁"，
      * 带上 {@code Retry-After} 前端才知道该等多久。
      */
-    RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试");
+    RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试"),
+
+    /* ---------- AI 能力 ---------- */
+    /** AI 上游不可用（未配 Key、超时、限流等）。明确告知而不是假装成功。 */
+    AI_UNAVAILABLE(503, 50301, "AI 服务暂时不可用，请稍后再试"),
+    /** 日记正文为空，没有可分析的内容。 */
+    AI_NO_CONTENT(400, 40006, "日记正文为空，没有可分析的内容");
 
     private final int httpStatus;
     private final int code;
