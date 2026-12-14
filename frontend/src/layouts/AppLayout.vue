@@ -30,9 +30,15 @@
           </li>
         </ul>
 
-        <template v-if="auth.hasPermission('announcement:manage') || auth.hasPermission('role:manage')">
+        <template v-if="auth.hasPermission('announcement:manage') || auth.hasPermission('role:manage') || auth.hasPermission('tag:manage') || auth.hasPermission('stats:view')">
           <p class="layout__group">管理</p>
           <ul class="layout__menu">
+            <li v-if="auth.hasPermission('tag:manage')">
+              <router-link to="/admin/tags">标签库管理</router-link>
+            </li>
+            <li v-if="auth.hasPermission('stats:view')">
+              <router-link to="/admin/stats">统计看板</router-link>
+            </li>
             <li v-if="auth.hasPermission('announcement:manage')">
               <router-link to="/admin/announcements">公告管理</router-link>
             </li>
@@ -49,6 +55,7 @@
           <strong>{{ auth.user?.nickname || auth.user?.username || '用户' }}</strong>
           <small>{{ (auth.roles || []).join(' / ') || '已登录' }}</small>
         </div>
+        <button type="button" title="修改密码" @click="showPwdDialog = true">改密</button>
         <button type="button" title="退出登录" @click="doLogout">退出</button>
       </div>
     </aside>
@@ -56,16 +63,20 @@
     <main class="layout__main">
       <router-view />
     </main>
+
+    <ChangePasswordDialog :visible="showPwdDialog" @close="showPwdDialog = false" />
   </div>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import ChangePasswordDialog from '@/components/ChangePasswordDialog.vue'
 
 const router = useRouter()
 const auth = useAuthStore()
+const showPwdDialog = ref(false)
 
 const initial = computed(() => {
   const name = auth.user?.nickname || auth.user?.username || '?'

@@ -23,3 +23,14 @@ export const replaceRolePermissions = (id, permissionIds) =>
 /* ---------------- 审计日志 ---------------- */
 export const listOperationLogs = (params) => request.get('/admin/operation-logs', { params })
 export const listLogModules = () => request.get('/admin/operation-logs/modules')
+
+/* ---------------- 标签库维护（tag:manage） ---------------- */
+// 与前台 /tags（只读）分开：管理端读写都要求 tag:manage，URL 上就能看出权限边界。
+export const listAdminTags = () => request.get('/admin/tags')
+export const createAdminTag = (data) => request.post('/admin/tags', data)
+export const updateAdminTag = (id, data) => request.put(`/admin/tags/${id}`, data)
+export const deleteAdminTag = (id) => request.delete(`/admin/tags/${id}`)
+
+/* ---------------- 运营统计（stats:view） ---------------- */
+export const fetchStatsOverview = (days = 7) =>
+  request.get('/admin/stats/overview', { params: { days } })
