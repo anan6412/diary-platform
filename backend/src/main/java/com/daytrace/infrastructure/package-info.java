@@ -9,7 +9,7 @@
  *   <li>{@code security} —— JwtTokenProvider、JwtAuthenticationFilter、PermissionEvaluator</li>
  *   <li>{@code cache} —— Token 黑名单、日记详情缓存、接口限流</li>
  *   <li>{@code websocket} —— 站内通知推送与握手鉴权</li>
- *   <li>{@code ai} —— 国产大模型客户端抽象与 DeepSeek 实现</li>
+ *   <li>{@code ai} —— 大模型客户端抽象与通义千问（OpenAI 兼容协议）实现</li>
  *   <li>{@code config} —— SecurityConfig、MybatisPlusConfig、RedisConfig、OpenApiConfig</li>
  * </ul>
  */
