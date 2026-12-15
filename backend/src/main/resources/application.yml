@@ -69,10 +69,11 @@ daytrace:
     max-failed-attempts: 5
     lock-minutes: 15
   ai:
-    provider: ${AI_PROVIDER:deepseek}
-    base-url: ${AI_BASE_URL:https://api.deepseek.com}
-    api-key: ${AI_API_KEY:}
-    model: ${AI_MODEL:deepseek-chat}
+    # 通义千问（阿里云百炼 DashScope），走 OpenAI 兼容模式
+    provider: ${AI_PROVIDER:qwen}
+    base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    api-key: ${DASHSCOPE_API_KEY:}
+    model: ${AI_MODEL:qwen3.7-plus}
     timeout-seconds: ${AI_TIMEOUT_SECONDS:30}
     daily-quota: ${AI_DAILY_QUOTA:20}
 
