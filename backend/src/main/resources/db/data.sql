@@ -27,10 +27,13 @@ VALUES (1, 'USER', '普通用户', '记录日记、管理自己的内容、申�
        (4, 'ADMIN', '超级管理员', '用户与角色权限管理、操作审计、全量数据', 1, 40);
 
 -- -------------------------------------------------------------
--- 权限（细化到接口/操作级，共 24 个）
+-- 权限（细化到接口/操作级，共 27 个）
 -- -------------------------------------------------------------
 INSERT INTO `sys_permission` (`code`, `name`, `module`, `description`)
-VALUES ('diary:create', '创建日记', 'diary', '新建自己的日记'),
+VALUES ('comment:create', '发表评论', 'comment', '评论他人已公开的日记'),
+       ('comment:delete:own', '删除评论', 'comment', '删除自己的评论或自己日记下的评论'),
+       ('comment:manage', '管理评论', 'comment', '隐藏违规评论、查看含隐藏的评论列表'),
+       ('diary:create', '创建日记', 'diary', '新建自己的日记'),
        ('diary:read:own', '查看自己的日记', 'diary', '读取本人日记，含私密内容'),
        ('diary:update:own', '修改自己的日记', 'diary', '仅限本人，需归属校验'),
        ('diary:delete:own', '删除自己的日记', 'diary', '仅限本人，需归属校验'),
@@ -66,7 +69,8 @@ FROM `sys_role` r,
 WHERE r.code = 'USER'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
-                 'announcement:read', 'ai:summary', 'notification:read');
+                 'announcement:read', 'ai:summary', 'notification:read',
+                 'comment:create', 'comment:delete:own');
 
 -- REVIEWER：USER 的全部权限 + 审核与举报处理
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -76,9 +80,9 @@ FROM `sys_role` r,
 WHERE r.code = 'REVIEWER'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
-                 'announcement:read', 'ai:summary',
+                 'announcement:read', 'ai:summary', 'comment:create', 'comment:delete:own',
                  'diary:audit', 'diary:takedown', 'diary:read:all', 'report:handle', 'report:read:all',
-                 'notification:read');
+                 'comment:manage', 'notification:read');
 
 -- OPERATOR：USER 的全部权限 + 标签、公告、数据看板
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -88,9 +92,9 @@ FROM `sys_role` r,
 WHERE r.code = 'OPERATOR'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
-                 'announcement:read', 'ai:summary',
+                 'announcement:read', 'ai:summary', 'comment:create', 'comment:delete:own',
                  'tag:manage', 'announcement:manage', 'stats:view', 'diary:read:all',
-                 'notification:read');
+                 'comment:manage', 'notification:read');
 
 -- ADMIN：全部权限
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
