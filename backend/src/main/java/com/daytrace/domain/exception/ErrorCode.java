@@ -83,7 +83,14 @@ public enum ErrorCode {
      * 触发限流。用 429 而不是 403：这不是"你没有权限"，而是"你有权限但现在太频繁"，
      * 带上 {@code Retry-After} 前端才知道该等多久。
      */
-    RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试");
+    RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试"),
+
+    /* ---------- 评论 ---------- */
+    COMMENT_CONTENT_REQUIRED(400, 40007, "评论内容不能为空"),
+    COMMENT_NOT_FOUND(404, 40411, "评论不存在"),
+    COMMENT_NOT_OWNED(403, 40309, "只能删除自己的评论或自己日记下的评论"),
+    COMMENT_DIARY_NOT_COMMENTABLE(409, 40915, "只能评论已公开且未收回的日记"),
+    COMMENT_ALREADY_HIDDEN(409, 40916, "该评论已被隐藏，不能重复隐藏");
 
     private final int httpStatus;
     private final int code;
