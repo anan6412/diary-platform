@@ -161,7 +161,7 @@ sequenceDiagram
 
 ### 角色 × 权限矩阵
 
-权限码共 24 个，细分到**操作级**（如 `diary:takedown` 与 `diary:audit` 是两条独立权限，而不是笼统的"审核"）。
+权限码共 26 个，细分到**操作级**（如 `diary:takedown` 与 `diary:audit` 是两条独立权限，而不是笼统的"审核"）。
 
 | 权限码 | 说明 | USER | REVIEWER | OPERATOR | ADMIN |
 |---|---|:--:|:--:|:--:|:--:|
@@ -184,6 +184,8 @@ sequenceDiagram
 | `notification:read` | 站内通知 | ✓ | ✓ | ✓ | ✓ |
 | `stats:view` | 运营数据看板 | | | ✓ | ✓ |
 | `ai:summary` | AI 能力（预留） | ✓ | ✓ | ✓ | ✓ |
+| `reaction:create` | 点赞与收藏（toggle） | ✓ | ✓ | ✓ | ✓ |
+| `reaction:read:own` | 查看自己的点赞/收藏 | ✓ | ✓ | ✓ | ✓ |
 | `user:list` | 用户列表 | | | | ✓ |
 | `user:manage` | 用户增删改、禁用、分配角色 | | | | ✓ |
 | `role:manage` | 角色增删改、授权 | | | | ✓ |
@@ -280,7 +282,7 @@ erDiagram
 | 角色 | 已实现 |
 |---|---|
 | 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
-| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要 / 推荐标签 / 分析情绪 |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、给他人公开日记点赞/收藏（toggle，含"我的互动"列表）、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要 / 推荐标签 / 分析情绪 |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
 | 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库增删改、平台数据看板（`stats:view`） |
 | 管理员 `ADMIN` | 用户管理（增删改查、禁用/解锁、分配角色）、角色管理（增删改查、授权，改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
@@ -424,6 +426,16 @@ AI 能力（作用于本人日记，权限码 `ai:summary` 四个角色都有；
 | POST | `/api/ai/mood/{diaryId}` | 判断主要情绪并给出依据 | `ai:summary` + 归属校验 |
 
 三个接口都走真实 API，未配置 `DASHSCOPE_API_KEY` 返回 `503 AI 服务暂时不可用`；每次调用（含失败）都写 `ai_call_log`，并按用户限流 60 次/小时。返回体含 `content / provider / model / promptTokens / completionTokens / durationMs / tags`。
+
+点赞与收藏（对他人已公开日记；同一人同类互动只有一条，再点一次即取消）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/reactions` | 点赞/收藏（toggle），body `{diaryId, type}`，type 为 `LIKE`/`FAVORITE`；返回操作后状态与最新统计 | `reaction:create` |
+| GET | `/api/reactions/stats/{diaryId}` | 点赞数、收藏数，以及当前用户是否已互动 | `diary:read:public` |
+| GET | `/api/reactions/mine` | 我的点赞/收藏分页列表，`?type=LIKE\|FAVORITE&page=1&size=20` | `reaction:read:own` |
+
+不能给自己的日记互动（40310），不能对未公开/未发布的日记互动（40917）；取消走物理删除，再点赞是新插入，唯一索引 `uk_reaction(diary_id, user_id, type)` 防并发重复。
 
 站内通知（四个角色都持有 `notification:read`）：
 
