@@ -27,6 +27,9 @@ public enum NotificationType {
     /** 自己提交的举报被驳回。 */
     REPORT_REJECTED("举报驳回"),
 
+    /** 自己的日记收到新评论。 */
+    COMMENT_RECEIVED("日记新评论"),
+
     /** 平台公告类通知（预留，当前公告未接通知）。 */
     ANNOUNCEMENT("平台公告"),
 

@@ -332,4 +332,33 @@ CREATE TABLE `notification`
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='站内通知表';
 
+-- -------------------------------------------------------------
+-- 15. comment  评论区
+-- -------------------------------------------------------------
+-- 评论软删除：deleted 由 MyBatis-Plus @TableLogic 自动过滤，
+-- 与公告同一套路 —— 评论内容删掉后，引用它的统计不再算，但库里留痕可追溯。
+DROP TABLE IF EXISTS `comment`;
+CREATE TABLE `comment`
+(
+    `id`         BIGINT       NOT NULL AUTO_INCREMENT,
+    `diary_id`   BIGINT       NOT NULL COMMENT '所属日记',
+    `author_id`  BIGINT       NOT NULL COMMENT '评论人',
+    `content`    VARCHAR(500) NOT NULL COMMENT '评论内容',
+    `status`     VARCHAR(20)  NOT NULL DEFAULT 'VISIBLE' COMMENT 'VISIBLE/HIDDEN，隐藏是终态',
+    `hidden_by`  BIGINT        DEFAULT NULL COMMENT '隐藏操作人（审核员/管理员）',
+    `hidden_at`  DATETIME      DEFAULT NULL COMMENT '隐藏时间',
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `deleted`    TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (`id`),
+    -- 前台列表"某篇日记的可见评论 + 时间倒序"：diary_id 等值、deleted/status 过滤、created_at 排序，
+    -- 四列合成一个覆盖索引。deleted 进索引是因为逻辑删除会给每条 select 自动追加 deleted = 0。
+    KEY `idx_comment_diary_status` (`diary_id`, `deleted`, `status`, `created_at` DESC),
+    KEY `idx_comment_author` (`author_id`, `created_at`),
+    CONSTRAINT `fk_comment_diary` FOREIGN KEY (`diary_id`) REFERENCES `diary` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_comment_author` FOREIGN KEY (`author_id`) REFERENCES `sys_user` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_comment_hidden_by` FOREIGN KEY (`hidden_by`) REFERENCES `sys_user` (`id`) ON DELETE SET NULL
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='评论区表';
+
 SET FOREIGN_KEY_CHECKS = 1;

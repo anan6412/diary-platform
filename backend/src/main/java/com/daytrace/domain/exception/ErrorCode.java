@@ -89,7 +89,14 @@ public enum ErrorCode {
     /** AI 上游不可用（未配 Key、超时、限流等）。明确告知而不是假装成功。 */
     AI_UNAVAILABLE(503, 50301, "AI 服务暂时不可用，请稍后再试"),
     /** 日记正文为空，没有可分析的内容。 */
-    AI_NO_CONTENT(400, 40006, "日记正文为空，没有可分析的内容");
+    AI_NO_CONTENT(400, 40006, "日记正文为空，没有可分析的内容"),
+
+    /* ---------- 评论 ---------- */
+    COMMENT_CONTENT_REQUIRED(400, 40007, "评论内容不能为空"),
+    COMMENT_NOT_FOUND(404, 40411, "评论不存在"),
+    COMMENT_NOT_OWNED(403, 40309, "只能删除自己的评论或自己日记下的评论"),
+    COMMENT_DIARY_NOT_COMMENTABLE(409, 40915, "只能评论已公开且未收回的日记"),
+    COMMENT_ALREADY_HIDDEN(409, 40916, "该评论已被隐藏，不能重复隐藏");
 
     private final int httpStatus;
     private final int code;

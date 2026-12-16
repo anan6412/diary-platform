@@ -1,6 +1,7 @@
 package com.daytrace.infrastructure.notification;
 
 import com.daytrace.application.dto.NotificationVO;
+import com.daytrace.application.event.CommentCreatedEvent;
 import com.daytrace.application.event.DiaryStatusChangedEvent;
 import com.daytrace.application.event.ReportHandledEvent;
 import com.daytrace.application.port.NotificationPusher;
@@ -115,6 +116,43 @@ public class NotificationEventListener {
         } catch (RuntimeException e) {
             log.warn("生成举报处理通知失败：reportId={}, status={}", event.reportId(), event.status(), e);
         }
+    }
+
+    /**
+     * 日记收到新评论 → 通知作者。
+     *
+     * <p>同样在事务提交后才发：评论写库失败就不该有"有人评论了你"的假通知。
+     * 自己评自己的跳过 —— 没必要给自己发通知。评论正文截断成摘要，
+     * 具体的完整内容作者点进评论区就能看到。
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onCommentCreated(CommentCreatedEvent event) {
+        try {
+            if (event.diaryAuthorId() == null) {
+                return;
+            }
+            if (Objects.equals(event.diaryAuthorId(), event.commentAuthorId())) {
+                return;
+            }
+            String content = buildCommentSummary(event.content());
+            Notification saved = notificationRepository.save(Notification.create(
+                    event.diaryAuthorId(), NotificationType.COMMENT_RECEIVED,
+                    "你的日记收到一条新评论", content,
+                    "/diaries/" + event.diaryId(), "COMMENT", event.commentId()));
+            pushQuietly(event.diaryAuthorId(), saved);
+        } catch (RuntimeException e) {
+            log.warn("生成评论通知失败：commentId={}, diaryId={}", event.commentId(), event.diaryId(), e);
+        }
+    }
+
+    /** 评论正文取前 60 字做通知摘要，太长会撑爆 notification.content 列。 */
+    private static String buildCommentSummary(String content) {
+        if (content == null || content.isBlank()) {
+            return null;
+        }
+        String trimmed = content.trim();
+        return trimmed.length() <= 60 ? trimmed : trimmed.substring(0, 60) + "…";
     }
 
     /**
