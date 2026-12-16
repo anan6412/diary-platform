@@ -27,10 +27,12 @@ VALUES (1, 'USER', '普通用户', '记录日记、管理自己的内容、申�
        (4, 'ADMIN', '超级管理员', '用户与角色权限管理、操作审计、全量数据', 1, 40);
 
 -- -------------------------------------------------------------
--- 权限（细化到接口/操作级，共 24 个）
+-- 权限（细化到接口/操作级，共 26 个）
 -- -------------------------------------------------------------
 INSERT INTO `sys_permission` (`code`, `name`, `module`, `description`)
-VALUES ('diary:create', '创建日记', 'diary', '新建自己的日记'),
+VALUES ('reaction:create', '点赞与收藏', 'reaction', '对他人已公开日记点赞/收藏，再点一次取消'),
+       ('reaction:read:own', '查看互动列表', 'reaction', '查看自己点赞过或收藏过的日记列表'),
+       ('diary:create', '创建日记', 'diary', '新建自己的日记'),
        ('diary:read:own', '查看自己的日记', 'diary', '读取本人日记，含私密内容'),
        ('diary:update:own', '修改自己的日记', 'diary', '仅限本人，需归属校验'),
        ('diary:delete:own', '删除自己的日记', 'diary', '仅限本人，需归属校验'),
@@ -66,7 +68,8 @@ FROM `sys_role` r,
 WHERE r.code = 'USER'
   AND p.code IN ('diary:create', 'diary:read:own', 'diary:update:own', 'diary:delete:own',
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
-                 'announcement:read', 'ai:summary', 'notification:read');
+                 'announcement:read', 'ai:summary', 'notification:read',
+                 'reaction:create', 'reaction:read:own');
 
 -- REVIEWER：USER 的全部权限 + 审核与举报处理
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -78,7 +81,7 @@ WHERE r.code = 'REVIEWER'
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
                  'announcement:read', 'ai:summary',
                  'diary:audit', 'diary:takedown', 'diary:read:all', 'report:handle', 'report:read:all',
-                 'notification:read');
+                 'notification:read', 'reaction:create', 'reaction:read:own');
 
 -- OPERATOR：USER 的全部权限 + 标签、公告、数据看板
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
@@ -90,7 +93,7 @@ WHERE r.code = 'OPERATOR'
                  'diary:read:public', 'diary:submit', 'report:create', 'report:read:own',
                  'announcement:read', 'ai:summary',
                  'tag:manage', 'announcement:manage', 'stats:view', 'diary:read:all',
-                 'notification:read');
+                 'notification:read', 'reaction:create', 'reaction:read:own');
 
 -- ADMIN：全部权限
 INSERT INTO `sys_role_permission` (`role_id`, `permission_id`)
