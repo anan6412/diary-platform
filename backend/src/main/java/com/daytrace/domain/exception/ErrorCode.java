@@ -85,6 +85,11 @@ public enum ErrorCode {
      */
     RATE_LIMITED(429, 42901, "操作过于频繁，请稍后再试"),
 
+    /* ---------- 点赞与收藏 ---------- */
+    REACTION_TYPE_INVALID(400, 40008, "互动类型只能是 LIKE 或 FAVORITE"),
+    REACTION_NOT_ALLOWED_ON_OWN(403, 40310, "不能给自己的日记点赞或收藏"),
+    REACTION_DIARY_NOT_AVAILABLE(409, 40917, "只能点赞或收藏已公开且未收回的日记"),
+
     /* ---------- AI 能力 ---------- */
     /** AI 上游不可用（未配 Key、超时、限流等）。明确告知而不是假装成功。 */
     AI_UNAVAILABLE(503, 50301, "AI 服务暂时不可用，请稍后再试"),

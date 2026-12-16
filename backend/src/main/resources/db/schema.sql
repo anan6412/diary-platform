@@ -332,4 +332,30 @@ CREATE TABLE `notification`
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='站内通知表';
 
+-- -------------------------------------------------------------
+-- 15. reaction  点赞与收藏
+-- -------------------------------------------------------------
+-- 一条"某人对某篇日记的某类互动"。同一 (diary_id, user_id, type) 只能有一条，
+-- 由唯一索引 uk_reaction 兜底，防止并发双击点赞产生两条记录。
+-- 取消互动走物理删除：点赞/收藏不需要留审计痕迹，取消后再次点赞就是新插入，
+-- 唯一键天然正确；若用逻辑删除，恢复时反而要额外处理"删了又赞"撞唯一键的问题。
+DROP TABLE IF EXISTS `reaction`;
+CREATE TABLE `reaction`
+(
+    `id`         BIGINT      NOT NULL AUTO_INCREMENT,
+    `diary_id`   BIGINT      NOT NULL COMMENT '互动目标日记',
+    `user_id`    BIGINT      NOT NULL COMMENT '互动人',
+    `type`       VARCHAR(16) NOT NULL COMMENT 'LIKE 点赞 / FAVORITE 收藏',
+    `created_at` DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_reaction` (`diary_id`, `user_id`, `type`),
+    -- 统计某篇日记的点赞数/收藏数：diary_id + type 等值，覆盖索引。
+    KEY `idx_reaction_diary_type` (`diary_id`, `type`),
+    -- "我的收藏/点赞"列表：先按人再按类型，时间倒序。
+    KEY `idx_reaction_user_type` (`user_id`, `type`, `created_at` DESC),
+    CONSTRAINT `fk_reaction_diary` FOREIGN KEY (`diary_id`) REFERENCES `diary` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_reaction_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE CASCADE
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='点赞与收藏表';
+
 SET FOREIGN_KEY_CHECKS = 1;
