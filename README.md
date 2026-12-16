@@ -1,10 +1,10 @@
 # 日迹 Diary Platform
 
-> 面向个人记录与轻社区分享的日记平台：写作、公开审核、举报治理、实时通知与 RBAC 权限体系。
+> 面向个人记录与轻社区分享的日记平台：写作、公开审核、举报治理、实时通知、AI 辅助写作与 RBAC 权限体系。
 
 个人日记 + 轻社区分享。用户记录日常并决定是否公开；公开内容经审核员审核后进入社区流，审核与举报的结论通过 WebSocket 实时推到作者/举报人端，不刷新页面就能看到；违规内容可被举报，判定成立时联动下架并留痕；四种角色用 24 个细粒度权限码分工，所有写操作进审计日志。
 
-> AI 摘要 / 情绪标签 / 自然语言搜索是本项目的**扩展方向**，本期未实现：`ai_call_log` 表与 `ai:summary` 权限码已就位，`infrastructure/ai/` 留了包，接口与调用链没做。功能清单与「附加分申请」的未做项里都如实标注了这一点。
+> AI 摘要 / 标签推荐 / 情绪分析已接入通义千问真实 API（DashScope OpenAI 兼容模式，默认 `qwen3.7-plus`）：仅处理本人日记，调用前后都落 `ai_call_log` 审计，未配置 Key 时明确返回 503、不用本地规则伪装结果。三者的接口与调用链见「已实现接口」，附加分申请见第 7 项。自然语言搜索本期未做，已在「未做项如实说明」中标注。
 
 ## 目标用户
 
@@ -35,7 +35,7 @@
 | 接口文档 | SpringDoc OpenAPI | 2.3.0 |
 | 测试 | JUnit 5 + Mockito + JaCoCo | 0.8.11 |
 | 前端 | Vue 3 + Vite + Element Plus | — |
-| AI | DeepSeek `deepseek-chat`（OpenAI 兼容） | — |
+| AI | 通义千问 `qwen3.7-plus`（DashScope OpenAI 兼容模式） | — |
 
 ## 系统架构
 
@@ -61,13 +61,13 @@ flowchart LR
 
     DB[("MySQL 8.0<br/>diary_platform · 14 张表")]
     REDIS[("Redis<br/>令牌黑名单 · 令牌版本 · 详情缓存<br/>滑动窗口限流")]
-    AI["DeepSeek API<br/>（AI 模块预留，当前未启用）"]
+    AI["通义千问 API<br/>DashScope OpenAI 兼容模式"]
 
     V -->|"HTTP / JSON<br/>Authorization: Bearer ..."| SEC
     V <-->|"WebSocket /ws/notify<br/>?token=... 握手鉴权<br/>审核 · 举报结果推送"| INFRA
     INFRA --> DB
     INFRA --> REDIS
-    APP -.->|"AI 调用（预留）"| AI
+    APP -.->|"AI 调用：摘要 / 标签 / 情绪"| AI
 ```
 
 ### 后端分层图（DDD 四层 + 依赖倒置）
@@ -183,7 +183,7 @@ sequenceDiagram
 | `announcement:manage` | 公告全流程管理 | | | ✓ | ✓ |
 | `notification:read` | 站内通知 | ✓ | ✓ | ✓ | ✓ |
 | `stats:view` | 运营数据看板 | | | ✓ | ✓ |
-| `ai:summary` | AI 能力（预留） | ✓ | ✓ | ✓ | ✓ |
+| `ai:summary` | AI 能力：摘要 / 标签推荐 / 情绪分析 | ✓ | ✓ | ✓ | ✓ |
 | `user:list` | 用户列表 | | | | ✓ |
 | `user:manage` | 用户增删改、禁用、分配角色 | | | | ✓ |
 | `role:manage` | 角色增删改、授权 | | | | ✓ |
@@ -259,7 +259,7 @@ erDiagram
 |---|---|
 | `notification` | 站内通知：接收者、类型、标题、正文、跳转路径、关联业务、`read_flag` |
 | `sys_operation_log` | 操作审计：操作人快照、模块/动作、HTTP 方法/路径、IP、成败、耗时、脱敏后的参数摘要 |
-| `ai_call_log` | AI 调用记录（模块预留）：场景、模型、token 数、耗时、成败 |
+| `ai_call_log` | AI 调用记录：场景、模型、token 数、耗时、成败（每次调用含失败均写入） |
 
 ### 关键索引
 
@@ -280,7 +280,7 @@ erDiagram
 | 角色 | 已实现 |
 |---|---|
 | 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
-| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果） |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要 / 推荐标签 / 分析情绪 |
 | 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
 | 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库增删改、平台数据看板（`stats:view`） |
 | 管理员 `ADMIN` | 用户管理（增删改查、禁用/解锁、分配角色）、角色管理（增删改查、授权，改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
@@ -415,6 +415,16 @@ erDiagram
 
 趋势按天补 0 后再返回：SQL 的 `GROUP BY` 只返回有数据的日期，中间空一天前端折线就少一个点、横轴被压缩。补 0 属于数据口径，统一放在适配器里做。
 
+AI 能力（作用于本人日记，权限码 `ai:summary` 四个角色都有；真正的边界是数据归属——改 `diaryId` 指向他人日记会被拒绝）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/ai/summary/{diaryId}` | 调用通义千问生成日记摘要 | `ai:summary` + 归属校验 |
+| POST | `/api/ai/tags/{diaryId}` | 根据正文推荐 3~5 个中文标签 | `ai:summary` + 归属校验 |
+| POST | `/api/ai/mood/{diaryId}` | 判断主要情绪并给出依据 | `ai:summary` + 归属校验 |
+
+三个接口都走真实 API，未配置 `DASHSCOPE_API_KEY` 返回 `503 AI 服务暂时不可用`；每次调用（含失败）都写 `ai_call_log`，并按用户限流 60 次/小时。返回体含 `content / provider / model / promptTokens / completionTokens / durationMs / tags`。
+
 站内通知（四个角色都持有 `notification:read`）：
 
 | 方法 | 路径 | 说明 | 所需权限 |
@@ -445,8 +455,6 @@ PUBLISHED --takedown-->  TAKEN_DOWN   （终态）
 
 两条边界规则：**审核中与已发布的内容不能直接编辑**（否则「先过审再换稿」可绕过审核）；
 **TAKEN_DOWN 是终态**（强制下架不允许作者自己刷新恢复）。
-
-其余业务接口（举报、公告、统计、AI）随迭代补充。
 
 ### 统一响应体
 
@@ -488,6 +496,19 @@ cp application-local.yml.example application-local.yml
 ```
 
 `application-local.yml` 已在 `.gitignore` 中，不会被提交。
+
+AI 能力额外需要环境变量（不要写进仓库里的配置文件）：
+
+```bash
+# macOS / Linux
+export DASHSCOPE_API_KEY=你的阿里云百炼APIKey
+# Windows PowerShell
+$env:DASHSCOPE_API_KEY="你的阿里云百炼APIKey"
+```
+
+未配置 Key 时，AI 接口明确返回 `503 AI 服务暂时不可用`，不会用本地规则伪装成大模型结果。
+
+默认模型 `qwen3.7-plus` 属于百炼新人免费额度覆盖模型（华北2北京地域，100 万 Token / 90 天）；`qwen-plus` 目前已无新人免费额度，不建议改回。
 
 **3. 启动 Redis**
 
@@ -561,7 +582,7 @@ docker compose up -d --build
 > 本机验证用的是上面那组非默认端口（13306 / 16379 / 18080 / 15173），因为宿主上已有 MySQL（3306）、
 > 后端（8080）与 Redis（6379）在跑。干净机器上按默认端口 `docker compose up -d --build` 即可。
 >
-> 前端为 `feat/frontend` 分支合并后的完整实现（PR #2，7ba3fe0），10 个页面全部在镜像内：
+> 前端为 `feat/frontend` 分支合并后的完整实现（PR #2，7ba3fe0），12 个页面全部在镜像内（含 PR #3 新增的标签管理与运营看板）：
 >
 > ![docker compose 启动后的登录页](docs/images/docker-compose.png)
 
@@ -677,7 +698,7 @@ node scripts/e2e-limit.mjs
 
 ## 附加分申请
 
-对照任务书第六节，以下六项按"做完整"的标准申请。AI 集成与无障碍访问未做，原因写在最后的「未做项如实说明」里。
+对照任务书第六节，以下七项按"做完整"的标准申请。图形验证码、对接外部系统、无障碍访问未做，原因写在最后的「未做项如实说明」里。
 
 ### 1. 架构升级：DDD 分层 + 六边形（端口与适配器）— 申请 +2
 
@@ -742,11 +763,19 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 - **零配置可跑**：宿主机端口参数化（`DTP_MYSQL_PORT` / `DTP_REDIS_PORT` / `DTP_BACKEND_PORT` / `DTP_FRONTEND_PORT`），本地已有 MySQL 占着 3306 也不冲突。
 - **如何验证**：本机实跑 `docker compose up -d --build`，四容器全部 running，MySQL 自动初始化 14 表 / 6 用户 / 4 角色 / 24 权限码，后端 10 秒内启动，接口 7 项冒烟全过，前端与 `/api` 反代均返回 200。逐项结果见上面「一键启动（Docker Compose）」章节的实测表。
 
+### 7. AI 集成：通义千问真实 API — 申请 +1
+
+- **做了什么**：接入阿里云百炼的通义千问（DashScope OpenAI 兼容端点），提供日记摘要、标签推荐、情绪分析三个接口。按 DDD 四层落地：`application/port` 定义 `AiProvider` 端口，`infrastructure/ai/OpenAiCompatibleAiProvider` 用 Spring `RestClient` 实现真实 HTTP 调用（零新增依赖），`AiApplicationService` 做归属校验→调用→审计。
+- **不做假**：没有本地规则降级，没配 Key 直接返回 `503 AI 服务暂时不可用`，绝不把规则拼出来的文本伪装成大模型结果。默认模型 `qwen3.7-plus`（百炼新人免费额度覆盖），Key 只走环境变量 `DASHSCOPE_API_KEY`，不写进任何仓库文件。
+- **边界与成本**：能力级 `ai:summary` 四个角色都有（每个用户都能对自己的日记用），数据级强制校验只有作者本人能处理；`ai_call_log` 记录每次调用的 token / 耗时 / 成败，失败也留痕；`@AuditLog` + `@RateLimit`（60 次/小时/用户）双保险防止刷接口烧配额。
+- **代码位置**：`application/service/AiApplicationService`、`application/port/Ai*`、`infrastructure/ai/AiProperties` + `OpenAiCompatibleAiProvider`、`infrastructure/persistence/AiCallLog*`、`interfaces/controller/AiController`。
+- **如何验证**：`OpenAiCompatibleAiProviderTest` 用本地 HTTP 桩真发请求，断言请求体、`Authorization` 头与响应解析；`AiApplicationServiceTest`（7 例）覆盖归属校验与成功/失败审计；`AiControllerTest`（3 例）验证权限与返回。全量 `mvn test` **456 个用例全过**。配好 Key 后 `POST /api/ai/summary/{自己的日记ID}` 返回真实摘要与 token 用量。
+
 ### 未做项如实说明
 
 | 附加项 | 状态 |
 |---|---|
-| AI 集成 | **未做**。数据表 `ai_call_log`、权限码 `ai:summary`、`infrastructure/ai/` 包已预留，接口与调用链未实现 |
+| 自然语言搜索 | **未做**。AI 摘要 / 标签推荐 / 情绪分析三项已实现（见附加分第 7 项），自然语言搜索本期未排期 |
 | 图形验证码 | **未做**（见上表 ④） |
 | 对接外部系统 | **未做**（无二维码、邮件、支付、对象存储） |
 | 无障碍访问 | **未做**（前端由组员负责，未做专项适配） |

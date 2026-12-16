@@ -231,8 +231,8 @@ VALUES (4, 'DIARY_APPROVED', '《读《被讨厌的勇气》》已通过审核',
 -- AI 调用记录（示例，便于运营统计）
 -- -------------------------------------------------------------
 INSERT INTO `ai_call_log` (`user_id`, `diary_id`, `scene`, `provider`, `model`, `prompt_tokens`, `output_tokens`, `cost_ms`, `success`, `created_at`)
-VALUES (4, 3, 'SUMMARY', 'deepseek', 'deepseek-chat', 420, 68, 1830, 1, DATE_SUB(NOW(), INTERVAL 4 DAY)),
-       (4, 3, 'TAG_SUGGEST', 'deepseek', 'deepseek-chat', 380, 22, 1240, 1, DATE_SUB(NOW(), INTERVAL 4 DAY)),
-       (5, 6, 'SUMMARY', 'deepseek', 'deepseek-chat', 396, 54, 1610, 1, DATE_SUB(NOW(), INTERVAL 3 DAY));
+VALUES (4, 3, 'SUMMARY', 'qwen', 'qwen3.7-plus', 420, 68, 1830, 1, DATE_SUB(NOW(), INTERVAL 4 DAY)),
+       (4, 3, 'TAG_SUGGEST', 'qwen', 'qwen3.7-plus', 380, 22, 1240, 1, DATE_SUB(NOW(), INTERVAL 4 DAY)),
+       (5, 6, 'SUMMARY', 'qwen', 'qwen3.7-plus', 396, 54, 1610, 1, DATE_SUB(NOW(), INTERVAL 3 DAY));
 
 SET FOREIGN_KEY_CHECKS = 1;

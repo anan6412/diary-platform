@@ -266,7 +266,7 @@ CREATE TABLE `ai_call_log`
     `user_id`        BIGINT       NOT NULL COMMENT '调用用户',
     `diary_id`       BIGINT        DEFAULT NULL COMMENT '关联日记（可为空）',
     `scene`          VARCHAR(30)  NOT NULL COMMENT '场景：SUMMARY/TAG_SUGGEST/MOOD_REPORT/NL_SEARCH',
-    `provider`       VARCHAR(30)  NOT NULL COMMENT '模型提供方：deepseek/qwen/zhipu',
+    `provider`       VARCHAR(30)  NOT NULL COMMENT '模型提供方：qwen/deepseek/zhipu',
     `model`          VARCHAR(50)  NOT NULL,
     `prompt_tokens`  INT          NOT NULL DEFAULT 0,
     `output_tokens`  INT          NOT NULL DEFAULT 0,

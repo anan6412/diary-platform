@@ -82,6 +82,18 @@ const routes = [
     component: () => import('@/views/RbacView.vue'),
     meta: { requiresAuth: true, permission: 'role:manage', title: '用户与权限' }
   },
+  {
+    path: '/admin/tags',
+    name: 'tag-admin',
+    component: () => import('@/views/AdminTagView.vue'),
+    meta: { requiresAuth: true, permission: 'tag:manage', title: '标签库管理' }
+  },
+  {
+    path: '/admin/stats',
+    name: 'stats-admin',
+    component: () => import('@/views/AdminStatsView.vue'),
+    meta: { requiresAuth: true, permission: 'stats:view', title: '统计看板' }
+  },
   // 兜底
   {
     path: '/:pathMatch(.*)*',
