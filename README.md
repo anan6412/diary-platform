@@ -183,7 +183,7 @@ sequenceDiagram
 | `announcement:manage` | 公告全流程管理 | | | ✓ | ✓ |
 | `notification:read` | 站内通知 | ✓ | ✓ | ✓ | ✓ |
 | `stats:view` | 运营数据看板 | | | ✓ | ✓ |
-| `ai:summary` | AI 能力（预留） | ✓ | ✓ | ✓ | ✓ |
+| `ai:summary` | AI 能力：摘要 / 标签推荐 / 情绪分析 | ✓ | ✓ | ✓ | ✓ |
 | `user:list` | 用户列表 | | | | ✓ |
 | `user:manage` | 用户增删改、禁用、分配角色 | | | | ✓ |
 | `role:manage` | 角色增删改、授权 | | | | ✓ |
@@ -259,7 +259,7 @@ erDiagram
 |---|---|
 | `notification` | 站内通知：接收者、类型、标题、正文、跳转路径、关联业务、`read_flag` |
 | `sys_operation_log` | 操作审计：操作人快照、模块/动作、HTTP 方法/路径、IP、成败、耗时、脱敏后的参数摘要 |
-| `ai_call_log` | AI 调用记录（模块预留）：场景、模型、token 数、耗时、成败 |
+| `ai_call_log` | AI 调用记录：场景、模型、token 数、耗时、成败（每次调用含失败均写入） |
 
 ### 关键索引
 
@@ -582,7 +582,7 @@ docker compose up -d --build
 > 本机验证用的是上面那组非默认端口（13306 / 16379 / 18080 / 15173），因为宿主上已有 MySQL（3306）、
 > 后端（8080）与 Redis（6379）在跑。干净机器上按默认端口 `docker compose up -d --build` 即可。
 >
-> 前端为 `feat/frontend` 分支合并后的完整实现（PR #2，7ba3fe0），10 个页面全部在镜像内：
+> 前端为 `feat/frontend` 分支合并后的完整实现（PR #2，7ba3fe0），12 个页面全部在镜像内（含 PR #3 新增的标签管理与运营看板）：
 >
 > ![docker compose 启动后的登录页](docs/images/docker-compose.png)
 
