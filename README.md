@@ -16,10 +16,10 @@
 
 | 姓名 | 学号 | 负责模块 | 主要文件/目录 | 贡献比例 |
 |---|---|---|---|---|
-| 待填 | 待填 | 认证与 RBAC、日记状态机、举报、标签、站内通知、运营统计、操作审计、后端架构与文档 | `domain/`、`application/`、`infrastructure/`、`interfaces/controller/`（公告除外）、`backend/src/main/resources/db/`、`docs/`、`README.md` | 70% |
-| 待填 | 待填 | 公告模块（后端全流程）、前端全部页面（日记 / 审核台 / 举报 / 公告 / 权限管理）、前后端接口联调 | `AnnouncementController`、`AdminAnnouncementController`、`*/Announcement*.java`、`frontend/src/` | 30% |
+| 安文绮 | 23219143114 | 认证与 RBAC、日记领域模型与审核状态机、举报流程、标签库、站内通知、运营统计、操作审计、WebSocket 实时推送、Redis 缓存与限流、后端整体架构与数据库设计、CI / Docker 与项目文档 | `domain/`、`application/`、`infrastructure/`（security / websocket / redis 等）、`interfaces/controller/{Auth,User,Role,Diary,Review,Report,Tag,Stats,Notification}Controller`、`backend/src/main/resources/db/`、`docs/`、`.github/workflows/`、`Dockerfile`、`docker-compose.yml` | 65% |
+| 徐麟 | 24219111139 | 公告模块（后端全流程）、AI 能力（真实 API 接入与调用审计）、评论模块、点赞收藏模块、前端全部页面（日记 / 审核台 / 举报 / 公告 / 标签 / 改密 / 统计 / RBAC）、前后端联调，以及上述模块的单元与接口测试 | `interfaces/controller/{Announcement,Ai,Comment,AdminComment,Reaction}Controller`、`application/service/{Announcement,Ai,Comment,Reaction}ApplicationService`、`domain/model/{Announcement,Comment,Reaction}`、`infrastructure/persistence/**/{Announcement,Comment,Reaction}*`、`src/test/java/**/{Announcement,Ai,Comment,Reaction}*Test`、`frontend/src/` | 35% |
 
-> 上表姓名与学号需由本人补全后提交（任务书 5.3 第 2 项）。
+> 姓名与学号由两位成员本人填写（任务书 5.3 第 2 项）。比例按各自负责模块的完整度划分，合计 100%；两人均有后端业务代码与单元测试提交。
 
 ## 技术栈
 
