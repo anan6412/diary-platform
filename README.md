@@ -2,7 +2,7 @@
 
 > 面向个人记录与轻社区分享的日记平台：写作、公开审核、举报治理、实时通知、AI 辅助写作与 RBAC 权限体系。
 
-个人日记 + 轻社区分享。用户记录日常并决定是否公开；公开内容经审核员审核后进入社区流，审核与举报的结论通过 WebSocket 实时推到作者/举报人端，不刷新页面就能看到；违规内容可被举报，判定成立时联动下架并留痕；四种角色用 24 个细粒度权限码分工，所有写操作进审计日志。
+个人日记 + 轻社区分享。用户记录日常并决定是否公开；公开内容经审核员审核后进入社区流，读者可以对公开日记发表评论、点赞与收藏，审核与举报的结论通过 WebSocket 实时推到作者/举报人端，不刷新页面就能看到；违规内容可被举报，判定成立时联动下架并留痕；四种角色用 29 个细粒度权限码分工，所有写操作进审计日志。
 
 > AI 摘要 / 标签推荐 / 情绪分析已接入通义千问真实 API（DashScope OpenAI 兼容模式，默认 `qwen3.7-plus`）：仅处理本人日记，调用前后都落 `ai_call_log` 审计，未配置 Key 时明确返回 503、不用本地规则伪装结果。三者的接口与调用链见「已实现接口」，附加分申请见第 7 项。自然语言搜索本期未做，已在「未做项如实说明」中标注。
 
@@ -59,7 +59,7 @@ flowchart LR
         INFRA -.->|"实现仓储接口"| DOM
     end
 
-    DB[("MySQL 8.0<br/>diary_platform · 14 张表")]
+    DB[("MySQL 8.0<br/>diary_platform · 16 张表")]
     REDIS[("Redis<br/>令牌黑名单 · 令牌版本 · 详情缓存<br/>滑动窗口限流")]
     AI["通义千问 API<br/>DashScope OpenAI 兼容模式"]
 
@@ -161,7 +161,7 @@ sequenceDiagram
 
 ### 角色 × 权限矩阵
 
-权限码共 26 个，细分到**操作级**（如 `diary:takedown` 与 `diary:audit` 是两条独立权限，而不是笼统的"审核"）。
+权限码共 29 个，细分到**操作级**（如 `diary:takedown` 与 `diary:audit` 是两条独立权限，而不是笼统的"审核"）。
 
 | 权限码 | 说明 | USER | REVIEWER | OPERATOR | ADMIN |
 |---|---|:--:|:--:|:--:|:--:|
@@ -184,6 +184,9 @@ sequenceDiagram
 | `notification:read` | 站内通知 | ✓ | ✓ | ✓ | ✓ |
 | `stats:view` | 运营数据看板 | | | ✓ | ✓ |
 | `ai:summary` | AI 能力：摘要 / 标签推荐 / 情绪分析 | ✓ | ✓ | ✓ | ✓ |
+| `comment:create` | 发表评论 | ✓ | ✓ | ✓ | ✓ |
+| `comment:delete:own` | 删除自己的评论或自己日记下的评论 | ✓ | ✓ | ✓ | ✓ |
+| `comment:manage` | 隐藏违规评论、查看含隐藏的评论列表 | | ✓ | ✓ | ✓ |
 | `reaction:create` | 点赞与收藏（toggle） | ✓ | ✓ | ✓ | ✓ |
 | `reaction:read:own` | 查看自己的点赞/收藏 | ✓ | ✓ | ✓ | ✓ |
 | `user:list` | 用户列表 | | | | ✓ |
@@ -229,10 +232,14 @@ erDiagram
     sys_user ||--o{ announcement : "发布"
     sys_user ||--o{ notification : "接收"
     sys_user ||--o{ ai_call_log : "触发"
+    diary ||--o{ comment : "被评论"
+    sys_user ||--o{ comment : "发表"
+    diary ||--o{ reaction : "被互动"
+    sys_user ||--o{ reaction : "点赞/收藏"
     sys_user ||--o{ sys_operation_log : "操作"
 ```
 
-### 14 张表
+### 16 张表
 
 **RBAC 5 张**
 
@@ -282,8 +289,8 @@ erDiagram
 | 角色 | 已实现 |
 |---|---|
 | 访客 | 注册、登录、用户名/邮箱占用检查、公开日记流、标签库 |
-| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、给他人公开日记点赞/收藏（toggle，含"我的互动"列表）、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要 / 推荐标签 / 分析情绪 |
-| 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架 |
+| 普通用户 `USER` | 日记增删改查（含标签）、提交/撤回公开申请、已发布转私密、评论他人公开日记（可删自己的评论或自己日记下的评论）、给他人公开日记点赞/收藏（toggle，含"我的互动"列表）、举报他人已公开日记、查看自己的举报进度、阅读已发布公告、查看站内通知（审核与举报结果）、对自己的日记用 AI 生成摘要 / 推荐标签 / 分析情绪 |
+| 审核员 `REVIEWER` | 待审队列（先提交先审）、通过/驳回/强制下架、审核流水时间线、举报队列与判定、判定成立时联动下架、隐藏违规评论（含管理端评论列表） |
 | 运营 `OPERATOR` | 公告全流程（发布/编辑/置顶/下线/重新发布/软删除）、标签库增删改、平台数据看板（`stats:view`） |
 | 管理员 `ADMIN` | 用户管理（增删改查、禁用/解锁、分配角色）、角色管理（增删改查、授权，改权限即时踢下线）、全量日记与举报查看、公告管理、操作审计日志查询（按模块/人/成败/时间筛选） |
 
@@ -426,6 +433,18 @@ AI 能力（作用于本人日记，权限码 `ai:summary` 四个角色都有；
 | POST | `/api/ai/mood/{diaryId}` | 判断主要情绪并给出依据 | `ai:summary` + 归属校验 |
 
 三个接口都走真实 API，未配置 `DASHSCOPE_API_KEY` 返回 `503 AI 服务暂时不可用`；每次调用（含失败）都写 `ai_call_log`，并按用户限流 60 次/小时。返回体含 `content / provider / model / promptTokens / completionTokens / durationMs / tags`。
+
+评论（只能评论他人已公开且未收回的日记；发表后发 `CommentCreatedEvent`，由通知监听器在事务提交后通知日记作者，自评自跳过）：
+
+| 方法 | 路径 | 说明 | 所需权限 |
+|---|---|---|---|
+| POST | `/api/comments` | 发表评论，body `{diaryId, content}`；按用户限流 30 次/小时 | `comment:create` |
+| GET | `/api/comments?diaryId=&page=&size=` | 某篇日记的可见评论，按时间倒序分页 | `diary:read:public` |
+| DELETE | `/api/comments/{id}` | 删除评论：评论人或日记作者本人可删，其余 403 | `comment:delete:own` |
+| GET | `/api/admin/comments` | 管理端评论列表（含已隐藏），可按 `diaryId`、`status`（VISIBLE / HIDDEN）筛选 | `comment:manage` |
+| POST | `/api/admin/comments/{id}/hide` | 隐藏违规评论；隐藏是终态不可恢复，重复隐藏返回 409 | `comment:manage` |
+
+审核员/管理员不提供"直接删除他人评论"的入口：处置违规评论走隐藏接口并留审计痕迹。发表评论时先判日记是否存在（不存在 404，不泄露"存在但你看不到"），再判是否可评论（私密 / 待审 / 下架都拒绝）。
 
 点赞与收藏（对他人已公开日记；同一人同类互动只有一条，再点一次即取消）：
 
@@ -585,7 +604,7 @@ docker compose up -d --build
 |---|---|
 | `docker compose up -d --build` | 退出码 0，四个容器 running；MySQL / Redis 健康检查 passed |
 | 后端启动 | `Started DiaryApplication in 9.983 seconds`，容器内 Tomcat 8080 |
-| MySQL 自动初始化 | **14 张表 / 6 用户 / 4 角色 / 24 权限码 / 5 条通知**，种子脚本一次执行成功 |
+| MySQL 自动初始化 | **16 张表 / 6 用户 / 4 角色 / 29 权限码 / 5 条通知**，种子脚本一次执行成功 |
 | 后端接口（映射 18080） | 登录、`/auth/me`、日记分页、通知未读数、运营统计、用户列表、无令牌 401 —— **7 项全过** |
 | 前端（映射 15173） | 首页 200、SPA 深链接 `/diaries` 回落到 `index.html`（200）、`/api` 反代登录拿到 860 字符令牌 |
 | 审核链路（经 nginx） | 审核员登录 → `/api/admin/diaries/pending` 返回 2 条待审记录 |
@@ -624,7 +643,7 @@ mvn test
 （本机默认 `JAVA_HOME` 可能已经是 21 或 26，Mockito 在 26 上会直接报
 `Could not modify all classes`，脚本替你绕开这个坑）。
 
-当前 **444 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 18 秒：
+当前 **500 个用例**，全部不启动完整 Spring 上下文、不连数据库，跑完约 18 秒：
 
 | 测试类 | 用例数 | 覆盖内容 |
 |---|---|---|
@@ -657,26 +676,35 @@ mvn test
 | `AnnouncementSearchQueryTest` | 8 | 前台两个工厂方法的强制约束、管理端状态大小写不敏感、**状态写错抛业务异常而非 500**、分页与关键字规范化 |
 | `NotificationTest` | 13 | 超长正文截断而非抛异常（通知是副作用，不能反噬已提交的业务）、必填项缺失拒绝、未知类型回落 SYSTEM、标记已读幂等 |
 | `NotificationApplicationServiceTest` | 9 | 查询条件只能来自登录态、空结果短路不多查一次、未读过滤下推到仓储、标他人通知与标不存在统一 40410 |
-| `NotificationEventListenerTest` | 12 | 审核通过/驳回/下架三种事件映射、提交与撤回不通知、操作人即作者时跳过、仓储异常只记日志不外抛 |
+| `NotificationEventListenerTest` | 17 | 审核通过/驳回/下架三种事件映射、提交与撤回不通知、操作人即作者时跳过、举报成立/驳回两类事件、仓储异常与推送异常只记日志不外抛 |
 | `NotificationControllerTest` | 7 | HTTP 契约：分页结构含 typeLabel、unreadOnly 透传、未读数返回裸数字、40410 映射、全部已读返回条数 |
 | `RoleTest` | 5 | 编码统一大写与格式校验、改名保留 code 与内置标记、isAdmin 判定 |
 | `StatsServiceTest` | 3 | 趋势按天补 0、天数越界收敛、四类存量计数原样透传 |
+| `AiApplicationServiceTest` | 7 | 摘要成功、拒绝他人日记、日记不存在、空内容拒绝、Provider 失败仍写审计、未配 Key 返回 503、标签推荐解析去重 |
+| `OpenAiCompatibleAiProviderTest` | 2 | 本地 HTTP 桩真发请求并解析响应；未配 Key 快速失败 |
+| `AiControllerTest` | 3 | 摘要 / 标签推荐 / 情绪分析三个端点各自返回对应结果 |
+| `CommentApplicationServiceTest` | 10 | 发表评论发事件；日记不存在 / 非公开 / 待审三种拒绝；删自己评论、删自己日记下的他人评论、删他人评论 403、删不存在 404；隐藏评论与重复隐藏 |
+| `CommentTest` | 10 | 内容去空白、空内容 / 超长 / 上限边界、隐藏状态转换、重复隐藏拒绝、无操作人拒绝隐藏、归属判定 |
+| `CommentControllerTest` | 4 | 创建返回 VO、空内容 400、按日记查询、删除透传 |
+| `ReactionApplicationServiceTest` | 9 | 点赞 toggle 创建与取消、收藏走独立类型、日记不存在 / 不可互动、不能互动自己的日记、非法类型、我的互动列表（单类型 / 全部） |
+| `ReactionTest` | 7 | 点赞 / 收藏创建、不能给自己的日记点赞或收藏、日记 ID 与用户 ID 必填、归属判定 |
+| `ReactionControllerTest` | 4 | 点赞 toggle、缺日记 ID 拒绝、互动统计、我的互动列表 |
 
 覆盖率报告在 `target/site/jacoco/index.html`（JaCoCo 已绑定 test 阶段，`mvn test` 后直接打开即可）。
 
 ![JaCoCo 覆盖率总览](docs/images/coverage.png)
 
-实测数字（2026-12-13，444 个用例）：
+实测数字（2026-12-19，500 个用例）：
 
 | 范围 | 行覆盖 | 说明 |
 |---|---|---|
-| **Application Service 层** | **96.5%**（600/622） | 任务书要求 ≥60%；14 个服务类里 6 个 100%，最低的 `AnnouncementService` 70.7%（未覆盖的是下线/重新发布时的置顶回收分支） |
-| **Domain 层** | **97.6%**（440/451） | 聚合根、状态机、值对象 |
-| Application 其余（DTO / query / command / port） | 91.6%（153/167） | 查询对象的参数解析与规范化 |
+| **Application Service 层** | **95.0%**（690/726） | 任务书要求 ≥60%；17 个服务类里 7 个 100%，最低的 `AnnouncementService` 70.7%（未覆盖的是下线/重新发布时的置顶回收分支） |
+| **Domain 层** | **96.9%**（532/549） | 聚合根、状态机、值对象 |
+| Application 其余（DTO / query / command / port） | 87.1%（189/217） | 查询对象的参数解析与规范化 |
 | 审计切面与脱敏 | 89.2%（99/111） | 未覆盖的全部是异常降级分支 |
-| Interfaces 层 | 36.0%（62/172） | 七个 Controller 的 HTTP 契约已测；这次新增的限流注解走 AOP，standalone MockMvc 不加载切面，所以靠接口实测覆盖 |
-| Infrastructure 其余 | 23.0%（302/1313） | 主要是 PO 的 Lombok 读写方法与 Mapper 声明，需要集成测试才能覆盖；WebSocket 的会话注册表与缓存、限流已全部单测 |
-| **整体** | **58.3%**（1660/2845） | 被 infra 样板代码拉低；真正写业务的两层（Service + Domain）都在 96% 以上 |
+| Interfaces 层 | 39.8%（74/186） | 各 Controller 的 HTTP 契约已测；限流注解走 AOP，standalone MockMvc 不加载切面，所以靠接口实测覆盖 |
+| Infrastructure 其余 | 22.9%（357/1562） | 主要是 PO 的 Lombok 读写方法与 Mapper 声明，需要集成测试才能覆盖；WebSocket 的会话注册表与缓存、限流、AI Provider 已单测覆盖 |
+| **整体** | **57.9%**（1941/3354） | 被 infra 样板代码拉低；真正写业务的两层（Service + Domain）都在 95% 以上 |
 
 新增测试类（本轮补 WebSocket / 缓存 / 限流）：
 
@@ -773,7 +801,7 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 
 - **做了什么**：`docker-compose.yml` 编排 MySQL、Redis、后端、前端四个服务；两个多阶段 Dockerfile（后端 `maven → temurin-jre`，前端 `node → nginx`）；`frontend/nginx.conf` 负责 SPA 回落与 `/api`、`/ws` 反代（WebSocket 的 `proxy_read_timeout` 放大到 3600s，否则长连接每分钟被掐一次）；MySQL 首次启动自动执行 `schema.sql` + `data.sql`。
 - **零配置可跑**：宿主机端口参数化（`DTP_MYSQL_PORT` / `DTP_REDIS_PORT` / `DTP_BACKEND_PORT` / `DTP_FRONTEND_PORT`），本地已有 MySQL 占着 3306 也不冲突。
-- **如何验证**：本机实跑 `docker compose up -d --build`，四容器全部 running，MySQL 自动初始化 14 表 / 6 用户 / 4 角色 / 24 权限码，后端 10 秒内启动，接口 7 项冒烟全过，前端与 `/api` 反代均返回 200。逐项结果见上面「一键启动（Docker Compose）」章节的实测表。
+- **如何验证**：本机实跑 `docker compose up -d --build`，四容器全部 running，MySQL 自动初始化 16 表 / 6 用户 / 4 角色 / 29 权限码，后端 10 秒内启动，接口 7 项冒烟全过，前端与 `/api` 反代均返回 200。逐项结果见上面「一键启动（Docker Compose）」章节的实测表。
 
 ### 7. AI 集成：通义千问真实 API — 申请 +1
 
@@ -781,7 +809,7 @@ Redis 在项目里承担四个职责中的三个，第四个（图形验证码�
 - **不做假**：没有本地规则降级，没配 Key 直接返回 `503 AI 服务暂时不可用`，绝不把规则拼出来的文本伪装成大模型结果。默认模型 `qwen3.7-plus`（百炼新人免费额度覆盖），Key 只走环境变量 `DASHSCOPE_API_KEY`，不写进任何仓库文件。
 - **边界与成本**：能力级 `ai:summary` 四个角色都有（每个用户都能对自己的日记用），数据级强制校验只有作者本人能处理；`ai_call_log` 记录每次调用的 token / 耗时 / 成败，失败也留痕；`@AuditLog` + `@RateLimit`（60 次/小时/用户）双保险防止刷接口烧配额。
 - **代码位置**：`application/service/AiApplicationService`、`application/port/Ai*`、`infrastructure/ai/AiProperties` + `OpenAiCompatibleAiProvider`、`infrastructure/persistence/AiCallLog*`、`interfaces/controller/AiController`。
-- **如何验证**：`OpenAiCompatibleAiProviderTest` 用本地 HTTP 桩真发请求，断言请求体、`Authorization` 头与响应解析；`AiApplicationServiceTest`（7 例）覆盖归属校验与成功/失败审计；`AiControllerTest`（3 例）验证权限与返回。全量 `mvn test` **456 个用例全过**。配好 Key 后 `POST /api/ai/summary/{自己的日记ID}` 返回真实摘要与 token 用量。
+- **如何验证**：`OpenAiCompatibleAiProviderTest` 用本地 HTTP 桩真发请求，断言请求体、`Authorization` 头与响应解析；`AiApplicationServiceTest`（7 例）覆盖归属校验与成功/失败审计；`AiControllerTest`（3 例）验证权限与返回。全量 `mvn test` **500 个用例全过**。配好 Key 后 `POST /api/ai/summary/{自己的日记ID}` 返回真实摘要与 token 用量。
 
 ### 未做项如实说明
 
