@@ -3,6 +3,7 @@ package com.daytrace.infrastructure.persistence.repository;
 import com.daytrace.application.port.AiCallLogPort;
 import com.daytrace.application.port.AiCompletion;
 import com.daytrace.domain.model.AiScene;
+import com.daytrace.infrastructure.ai.AiProperties;
 import com.daytrace.infrastructure.config.AsyncConfig;
 import com.daytrace.infrastructure.persistence.mapper.AiCallLogMapper;
 import com.daytrace.infrastructure.persistence.po.AiCallLogPO;
@@ -27,6 +28,7 @@ import java.time.LocalDateTime;
 public class AiCallLogWriterImpl implements AiCallLogPort {
 
     private final AiCallLogMapper aiCallLogMapper;
+    private final AiProperties aiProperties;
 
     @Async(AsyncConfig.AUDIT_EXECUTOR)
     @Override
@@ -37,6 +39,11 @@ public class AiCallLogWriterImpl implements AiCallLogPort {
                     .userId(userId)
                     .diaryId(diaryId)
                     .scene(scene.name())
+                    // provider / model 在表上是 NOT NULL 且无默认值：失败时 completion 为空，
+                    // 也要写入本次「本来打算调用」的配置值，否则审计 INSERT 会被约束挡掉，
+                    // 「失败也留痕」的承诺就落空了。
+                    .provider(aiProperties.getProvider())
+                    .model(aiProperties.getModel())
                     .success(success ? 1 : 0)
                     .errorMessage(errorMessage)
                     .createdAt(LocalDateTime.now())
