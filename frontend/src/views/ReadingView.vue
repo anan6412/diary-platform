@@ -56,6 +56,39 @@
         <pre class="modal__content">{{ detail.content }}</pre>
         <div v-if="detail.summary" class="modal__summary"><b>AI 摘要：</b>{{ detail.summary }}（情绪：{{ detail.mood || '未知' }}）</div>
 
+        <!-- 点赞 / 收藏 -->
+        <div class="interaction">
+          <button class="interaction__btn" :class="{ 'is-active': stats.liked }" type="button" :disabled="interacting" @click="toggle('LIKE')">
+            {{ stats.liked ? '♥' : '♡' }} 点赞 {{ stats.likeCount }}
+          </button>
+          <button class="interaction__btn" :class="{ 'is-active': stats.favorited }" type="button" :disabled="interacting" @click="toggle('FAVORITE')">
+            {{ stats.favorited ? '★' : '☆' }} 收藏 {{ stats.favoriteCount }}
+          </button>
+        </div>
+
+        <!-- 评论区 -->
+        <section class="comments">
+          <h3 class="comments__title">评论 <span v-if="commentTotal">({{ commentTotal }})</span></h3>
+          <p v-if="commentLoading" class="comments__state">评论加载中…</p>
+          <p v-else-if="comments.length === 0" class="comments__state">还没有评论，来说点什么吧</p>
+          <ul v-else class="comments__list">
+            <li v-for="c in comments" :key="c.id" class="comment">
+              <div class="comment__head">
+                <b>{{ c.authorName }}</b>
+                <button v-if="c.canDelete" class="comment__del" type="button" @click="removeComment(c.id)">删除</button>
+              </div>
+              <p class="comment__content">{{ c.content }}</p>
+            </li>
+          </ul>
+          <div class="comments__form">
+            <textarea v-model="commentContent" rows="2" maxlength="500" placeholder="写下你的评论（1~500 字）"></textarea>
+            <button class="btn" type="button" :disabled="commentSubmitting" @click="submitComment">
+              {{ commentSubmitting ? '提交中…' : '发表评论' }}
+            </button>
+          </div>
+          <p v-if="commentError" class="modal__error">{{ commentError }}</p>
+        </section>
+
         <div v-if="reportError" class="modal__error">{{ reportError }}</div>
         <div v-if="reported" class="modal__done">已提交举报，等待管理员处理</div>
         <div v-if="!reported" class="modal__footer">
@@ -83,6 +116,8 @@ import { onMounted, reactive, ref } from 'vue'
 import { listPublicDiaries, getDiary } from '@/api/diary'
 import { listTags } from '@/api/tag'
 import { submitReport } from '@/api/report'
+import { listComments, createComment, deleteComment } from '@/api/comment'
+import { getReactionStats, toggleReaction } from '@/api/reaction'
 
 const items = ref([])
 const tags = ref([])
@@ -98,6 +133,18 @@ const reportReason = ref('')
 const reportError = ref('')
 const reported = ref(false)
 const submittingReport = ref(false)
+
+// 点赞 / 收藏
+const stats = ref({ likeCount: 0, favoriteCount: 0, liked: false, favorited: false })
+const interacting = ref(false)
+
+// 评论
+const comments = ref([])
+const commentTotal = ref(0)
+const commentContent = ref('')
+const commentLoading = ref(false)
+const commentSubmitting = ref(false)
+const commentError = ref('')
 
 async function load(target = 1) {
   loading.value = true
@@ -126,10 +173,79 @@ async function openDetail(id) {
   reportReason.value = ''
   reportError.value = ''
   reported.value = false
+  commentContent.value = ''
+  commentError.value = ''
   try {
     detail.value = await getDiary(id)
+    await Promise.all([loadStats(id), loadComments(id)])
   } catch (e) {
     window.alert(e.message || '日记详情加载失败')
+  }
+}
+
+async function loadStats(diaryId) {
+  try {
+    stats.value = await getReactionStats(diaryId)
+  } catch {
+    stats.value = { likeCount: 0, favoriteCount: 0, liked: false, favorited: false }
+  }
+}
+
+async function toggle(type) {
+  if (!detail.value || interacting.value) return
+  interacting.value = true
+  try {
+    const result = await toggleReaction(detail.value.id, type)
+    stats.value = result.stats
+  } catch (e) {
+    window.alert(e.message || '操作失败')
+  } finally {
+    interacting.value = false
+  }
+}
+
+async function loadComments(diaryId) {
+  commentLoading.value = true
+  commentError.value = ''
+  try {
+    const data = await listComments(diaryId, { page: 1, size: 50 })
+    comments.value = data.records || []
+    commentTotal.value = data.total || 0
+  } catch (e) {
+    commentError.value = e.message || '评论加载失败'
+    comments.value = []
+  } finally {
+    commentLoading.value = false
+  }
+}
+
+async function submitComment() {
+  const content = commentContent.value.trim()
+  if (!content) {
+    commentError.value = '评论内容不能为空'
+    return
+  }
+  if (!detail.value) return
+  commentSubmitting.value = true
+  commentError.value = ''
+  try {
+    await createComment({ diaryId: detail.value.id, content })
+    commentContent.value = ''
+    await loadComments(detail.value.id)
+  } catch (e) {
+    commentError.value = e.message || '评论发表失败'
+  } finally {
+    commentSubmitting.value = false
+  }
+}
+
+async function removeComment(id) {
+  if (!window.confirm('确定删除这条评论吗？')) return
+  try {
+    await deleteComment(id)
+    if (detail.value) await loadComments(detail.value.id)
+  } catch (e) {
+    window.alert(e.message || '删除失败')
   }
 }
 
@@ -205,4 +321,19 @@ onMounted(async () => {
 .modal__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .modal__error { margin-top: 10px; color: #c0392b; font-size: 12px; }
 .modal__done { margin-top: 14px; color: #2c7a5b; font-size: 13px; }
+.interaction { display: flex; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid #eee; }
+.interaction__btn { padding: 6px 14px; border: 1px solid #ddd; border-radius: 16px; background: #fafafa; color: #666; font-size: 13px; cursor: pointer; }
+.interaction__btn.is-active { border-color: #2c7a5b; color: #2c7a5b; background: #eef7f2; }
+.interaction__btn:disabled { opacity: .5; cursor: not-allowed; }
+.comments { margin-top: 20px; padding-top: 14px; border-top: 1px solid #eee; }
+.comments__title { font-size: 14px; color: #333; }
+.comments__title span { color: #999; font-weight: normal; }
+.comments__state { padding: 14px 0; color: #999; font-size: 12px; }
+.comments__list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-height: 220px; overflow-y: auto; }
+.comment { padding: 10px 12px; border-radius: 6px; background: #f8f9f8; }
+.comment__head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #555; }
+.comment__del { border: none; background: none; color: #c0392b; font-size: 12px; cursor: pointer; }
+.comment__content { margin-top: 6px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+.comments__form { display: flex; align-items: flex-end; gap: 10px; }
+.comments__form textarea { flex: 1; padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-family: inherit; font-size: 13px; outline: none; }
 </style>
