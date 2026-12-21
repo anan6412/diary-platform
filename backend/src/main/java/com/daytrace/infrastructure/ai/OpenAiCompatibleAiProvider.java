@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -50,15 +51,18 @@ public class OpenAiCompatibleAiProvider implements AiProvider {
 
         long start = System.currentTimeMillis();
         try {
-            Map<String, Object> body = Map.of(
-                    "model", properties.getModel(),
-                    "messages", List.of(
-                            Map.of("role", "system", "content", instruction),
-                            Map.of("role", "user", "content", text)
-                    ),
-                    "temperature", 0.3,
-                    "max_tokens", 512
-            );
+            // 摘要/标签/情绪都是简单抽取任务，不需要深度思考。
+            // qwen3.7-plus 属于混合思考模型，默认开启思考会先生成大量 reasoning token，
+            // 实测耗时 8~10 秒；关闭后官方数据可降 60%~75%，且不损失这类任务的答案质量。
+            Map<String, Object> body = new HashMap<>();
+            body.put("model", properties.getModel());
+            body.put("messages", List.of(
+                    Map.of("role", "system", "content", instruction),
+                    Map.of("role", "user", "content", text)
+            ));
+            body.put("enable_thinking", false);
+            body.put("temperature", 0.3);
+            body.put("max_tokens", 512);
             String requestJson = objectMapper.writeValueAsString(body);
 
             String responseJson = client().post()
