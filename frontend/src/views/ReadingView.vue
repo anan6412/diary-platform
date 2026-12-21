@@ -56,6 +56,36 @@
         <pre class="modal__content">{{ detail.content }}</pre>
         <div v-if="detail.summary" class="modal__summary"><b>AI 摘要：</b>{{ detail.summary }}（情绪：{{ detail.mood || '未知' }}）</div>
 
+        <!-- AI 辅助：仅作者本人可见可调用（后端有归属校验） -->
+        <section v-if="isOwnDiary" class="ai-box">
+          <div class="ai-box__head">
+            <h3 class="ai-box__title">AI 辅助写作</h3>
+            <span class="ai-box__hint">仅能分析自己的日记</span>
+          </div>
+          <div class="ai-box__actions">
+            <button class="ai-box__btn" type="button" :disabled="aiLoading" @click="runAi('summary')">
+              {{ aiLoading && aiScene === 'summary' ? '生成中…' : '生成摘要' }}
+            </button>
+            <button class="ai-box__btn" type="button" :disabled="aiLoading" @click="runAi('tags')">
+              {{ aiLoading && aiScene === 'tags' ? '分析中…' : '推荐标签' }}
+            </button>
+            <button class="ai-box__btn" type="button" :disabled="aiLoading" @click="runAi('mood')">
+              {{ aiLoading && aiScene === 'mood' ? '分析中…' : '情绪分析' }}
+            </button>
+          </div>
+          <div v-if="aiResult" class="ai-box__result">
+            <div class="ai-box__result-label">AI 结果 · {{ aiSceneLabel }}</div>
+            <div class="ai-box__result-content">{{ aiResult.content }}</div>
+            <div v-if="aiResult.tags && aiResult.tags.length" class="ai-box__result-tags">
+              <span v-for="t in aiResult.tags" :key="t">#{{ t }}</span>
+            </div>
+            <div class="ai-box__result-meta">
+              {{ aiResult.provider }} / {{ aiResult.model }} · {{ aiResult.promptTokens }}+{{ aiResult.outputTokens }} tokens · {{ aiResult.costMs }} ms
+            </div>
+          </div>
+          <p v-if="aiError" class="ai-box__error">{{ aiError }}</p>
+        </section>
+
         <!-- 点赞 / 收藏 -->
         <div class="interaction">
           <button class="interaction__btn" :class="{ 'is-active': stats.liked }" type="button" :disabled="interacting" @click="toggle('LIKE')">
@@ -112,12 +142,16 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { listPublicDiaries, getDiary } from '@/api/diary'
 import { listTags } from '@/api/tag'
 import { submitReport } from '@/api/report'
 import { listComments, createComment, deleteComment } from '@/api/comment'
 import { getReactionStats, toggleReaction } from '@/api/reaction'
+import { aiSummary, aiTags, aiMood } from '@/api/ai'
+import { useAuthStore } from '@/stores/auth'
+
+const auth = useAuthStore()
 
 const items = ref([])
 const tags = ref([])
@@ -133,6 +167,14 @@ const reportReason = ref('')
 const reportError = ref('')
 const reported = ref(false)
 const submittingReport = ref(false)
+
+// AI 辅助（仅作者本人可见）
+const aiLoading = ref(false)
+const aiScene = ref('')
+const aiResult = ref(null)
+const aiError = ref('')
+const aiSceneLabel = computed(() => ({ summary: '日记摘要', tags: '标签推荐', mood: '情绪分析' })[aiScene.value] || '')
+const isOwnDiary = computed(() => Boolean(detail.value && auth.user && detail.value.authorId === auth.user.id))
 
 // 点赞 / 收藏
 const stats = ref({ likeCount: 0, favoriteCount: 0, liked: false, favorited: false })
@@ -175,11 +217,35 @@ async function openDetail(id) {
   reported.value = false
   commentContent.value = ''
   commentError.value = ''
+  aiResult.value = null
+  aiError.value = ''
+  aiScene.value = ''
   try {
     detail.value = await getDiary(id)
+    // 当前用户可能还没加载 profile，补一次以保证 isOwnDiary 判断准确
+    if (!auth.user) {
+      try { await auth.loadProfile() } catch { /* 忽略，isOwnDiary 会退化为不显示 */ }
+    }
     await Promise.all([loadStats(id), loadComments(id)])
   } catch (e) {
     window.alert(e.message || '日记详情加载失败')
+  }
+}
+
+async function runAi(scene) {
+  if (!detail.value || aiLoading.value) return
+  aiLoading.value = true
+  aiScene.value = scene
+  aiError.value = ''
+  aiResult.value = null
+  try {
+    const api = { summary: aiSummary, tags: aiTags, mood: aiMood }[scene]
+    aiResult.value = await api(detail.value.id)
+  } catch (e) {
+    // 503 = AI 不可用（如未配 Key），如实展示，不伪造结果
+    aiError.value = e.message || 'AI 调用失败，请稍后重试'
+  } finally {
+    aiLoading.value = false
   }
 }
 
@@ -336,4 +402,18 @@ onMounted(async () => {
 .comment__content { margin-top: 6px; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
 .comments__form { display: flex; align-items: flex-end; gap: 10px; }
 .comments__form textarea { flex: 1; padding: 8px 10px; border: 1px solid #ddd; border-radius: 6px; font-family: inherit; font-size: 13px; outline: none; }
+.ai-box { margin-top: 16px; padding: 14px 16px; border: 1px solid #d9e8df; border-radius: 8px; background: #f6fbf8; }
+.ai-box__head { display: flex; align-items: baseline; justify-content: space-between; }
+.ai-box__title { font-size: 14px; color: #2c7a5b; }
+.ai-box__hint { color: #999; font-size: 11px; }
+.ai-box__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.ai-box__btn { padding: 6px 14px; border: 1px solid #2c7a5b; border-radius: 16px; background: #fff; color: #2c7a5b; font-size: 12px; cursor: pointer; }
+.ai-box__btn:hover { background: #eef7f2; }
+.ai-box__btn:disabled { opacity: .5; cursor: not-allowed; }
+.ai-box__result { margin-top: 12px; padding: 12px; border-radius: 6px; background: #fff; }
+.ai-box__result-label { color: #2c7a5b; font-size: 12px; font-weight: 600; }
+.ai-box__result-content { margin-top: 6px; color: #333; font-size: 13px; line-height: 1.8; white-space: pre-wrap; }
+.ai-box__result-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; color: #2c7a5b; font-size: 12px; }
+.ai-box__result-meta { margin-top: 8px; color: #aaa; font-size: 11px; }
+.ai-box__error { margin-top: 10px; color: #c0392b; font-size: 12px; line-height: 1.6; }
 </style>
